@@ -11,12 +11,13 @@ Keep real snapshots, plugin inventories, machine paths, and `--local-names` outp
 Use macOS on Apple Silicon and Bun 1.5.0 for the preview checks. The strict installer tests also use Python 3.11 or newer. Use the source checkout to build and test.
 
 ```sh
+bun run typecheck
 bun run build
 bun test
 bun run verify:package
 ```
 
-Bun 1.5.0 removes the lockfile for a dependency-free package. The build checks that dependency groups in `package.json` are empty. Build and test directly from a checkout without installing dependencies.
+Bun 1.5.0 removes the lockfile for a dependency-free package. The build checks that dependency groups in `package.json` are empty. Build and test directly from a checkout without installing dependencies. `bun run typecheck` is the exception. It installs the compiler and type definitions pinned in `tools/typecheck/bun.lock` into that folder and leaves the root package dependency-free.
 
 The build writes the Bun executable and its manifest to `dist/`. Package verification checks the exact archive entries, executable mode, size, and SHA-256 digest against that build. It creates an npm tarball and a strict release archive under `work/release/`. Both archives share the executable and manifest. Local verification establishes file integrity. Release provenance requires a published asset and independent verification. [Release decision](docs/release-decision.md)
 

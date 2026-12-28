@@ -18,7 +18,7 @@ bun dist/agentenv-check.js diff before-01 after-01 --project . --json
 bun dist/agentenv-check.js report --from before-01 --to after-01 --project .
 ```
 
-Use fresh labels for each comparison. A label is immutable within its project. `snapshot list` shows the saved labels and IDs. A save can return exit code 3 and still create a snapshot with partial inventory.
+Use fresh labels for each comparison. A label is immutable within its project. `snapshot list` shows the saved labels and IDs. If a saved record cannot be validated, the list still shows the others, names the unreadable label in human output, and returns exit code 3 with `SNAPSHOT_RECORD_UNREADABLE`. A linked or otherwise unsafe record stops the listing with exit code 4. A save can return exit code 3 and still create a snapshot with partial inventory.
 
 The built CLI performs a static scan in `doctor`. It reads local metadata without starting agent executables or making network requests. A snapshot captures that inventory. `diff` compares two snapshots in the same project, and `report` includes any recorded probe attempts for that pair.
 
@@ -56,6 +56,8 @@ Read the [JSON envelope schema](../schemas/report-v1.json) for the top-level fie
 | 4 | Conflict or safety check stopped the operation |
 
 When a result combines multiple outcomes, precedence is 4, 2, 1, 3, then 0. Read `reasons` and `unknown` for the remaining scope and uncertainty. Settings can show enablement, while session loading and execution remain unverified. An unchanged partial fingerprint covers only the files inspected. [Compatibility and evidence](compatibility.md)
+
+When an item appears in only one snapshot and a scan gap could explain its absence from the other, `diff` lists it as unconfirmed. JSON output holds these items in `data.unconfirmedPresence`. Treat them as items to check rather than confirmed changes.
 
 ## Optional installation evidence
 
@@ -151,6 +153,7 @@ To undo a profile change, run `rollback --receipt ID` with the latest receipt an
 ## Verify a local build
 
 ```sh
+bun run typecheck
 bun run build
 bun test
 bun run verify:package
