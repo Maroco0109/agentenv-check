@@ -406,7 +406,8 @@
         "source": {
           "enum": [
             "agents-skills", "codex-skills", "claude-skills", "codex-hooks", "codex-config",
-            "claude-settings", "claude-settings-local", "claude-mcp"
+            "claude-settings", "claude-settings-local", "claude-mcp",
+            "claude-user-config"
           ]
         },
         "coverage": { "$ref": "#/$defs/coverage" },
@@ -462,6 +463,12 @@
           "properties": {
             "source": { "const": "claude-mcp" }, "provider": { "const": "claude-code" },
             "kind": { "const": "mcp" }, "scope": { "const": "project" }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "claude-user-config" }, "provider": { "const": "claude-code" },
+            "kind": { "const": "mcp" }, "scope": { "enum": ["user", "local"] }
           }
         }
       ]
@@ -572,7 +579,7 @@
         "extensionSources": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 17,
+          "maxItems": 19,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/extensionSource" }
         },

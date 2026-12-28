@@ -109,10 +109,10 @@ function readBytes(fd: number, size: number): Uint8Array {
   return raw.subarray(0, offset);
 }
 
-export function read(root: string, name: string, observed?: (stamp: string) => void): Uint8Array {
+export function read(root: string, name: string, observed?: (stamp: string) => void, limit = maxFile): Uint8Array {
   const result = withReadableFile(root, name, (fd, stat) => ({
     bytes: readBytes(fd, Number(stat.size)), stamp: observed ? metadataIdentity(stat) : undefined,
-  }));
+  }), limit);
   if (result.stamp) observed?.(result.stamp);
   return result.bytes;
 }
@@ -129,6 +129,13 @@ export function list(root: string, name: string, limit = maxDirectoryEntries) {
     dir.closeSync();
   }
   return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+
+/** Whether a recorded absolute project path refers to the canonical project. */
+export function sameProject(raw: unknown, project: string): boolean {
+  if (typeof raw !== "string" || !isAbsolute(raw)) return false;
+  try { return realpathSync(raw) === project; }
+  catch { return resolve(raw) === project; }
 }
 
 export function object(value: unknown): Record<string, unknown> | null {

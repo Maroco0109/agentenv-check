@@ -333,7 +333,7 @@ test("P8 compares local and vendor flags independently at their observed scopes"
 const extensionSources = [
   { provider: "codex", kind: "skill", scope: "user", source: "agents-skills" },
   { provider: "codex", kind: "hook", scope: "user", source: "codex-hooks" },
-  { provider: "claude-code", kind: "mcp", scope: "user", source: "claude-settings" },
+  { provider: "claude-code", kind: "mcp", scope: "user", source: "claude-user-config" },
 ] as const;
 
 function extensionSnapshot(source: ExtensionSource, present: boolean) {

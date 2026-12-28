@@ -1,9 +1,8 @@
-import { realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { identity, isLocalPluginVersion } from "../domain/model";
 import type { Evidence, Inventory, Observation } from "../domain/model";
 import type { IntegrityCache } from "./integrity-cache";
-import { failure, fingerprint, inside, list, metadata, object, pluginManifests } from "./plugin-files";
+import { failure, fingerprint, inside, list, metadata, object, pluginManifests, sameProject } from "./plugin-files";
 import { pluginComponent, pluginIdentifier, vendorPluginClaims, vendorPluginProviders } from "./vendor-plugins";
 
 type PluginProvider = "codex" | "claude-code";
@@ -180,12 +179,6 @@ function codex(home: string, project: string, scan: Scan, displayNames?: Display
       scan.observations.push(item);
     }
   }
-}
-
-function sameProject(raw: unknown, project: string) {
-  if (typeof raw !== "string" || !isAbsolute(raw)) return false;
-  try { return realpathSync(raw) === project; }
-  catch { return resolve(raw) === project; }
 }
 
 function claude(home: string, project: string, scan: Scan, displayNames?: DisplayNames, cache?: IntegrityCache) {
