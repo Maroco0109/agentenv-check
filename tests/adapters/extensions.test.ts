@@ -147,14 +147,14 @@ test("P9 snapshot diff requires comparable enumeration independently for skills,
   const mcp = put(project, ".mcp.json", { mcpServers: { demo: { command: secret } } });
   put(home, ".codex/plugins/cache/example/unrelated/local/.codex-plugin/plugin.json", { version: "1.0.0" });
   const saved = cli(["snapshot", "save", "configured"]);
-  expect(saved.exit).toBe(3);
+  expect(saved.exit).toBe(0);
   const scope = (JSON.parse(saved.output) as Envelope).scope.projectId!;
   const snapshot = (label: string) => join(state, "agentenv-check", "projects", scope, `snapshot-${label}.json`);
 
   rmSync(skill);
   put(project, ".codex/hooks.json", { hooks: {} });
   put(project, ".mcp.json", { mcpServers: {} });
-  expect(cli(["snapshot", "save", "empty"]).exit).toBe(3);
+  expect(cli(["snapshot", "save", "empty"]).exit).toBe(0);
   const after = JSON.parse(readFileSync(snapshot("empty"), "utf8")).inventory as Inventory;
   expect(after.observations.some((item) => item.kind !== "plugin")).toBe(false);
   expect(after.extensionSources?.every((row) => row.coverage === "complete")).toBe(true);
@@ -169,7 +169,9 @@ test("P9 snapshot diff requires comparable enumeration independently for skills,
   rmSync(hooks);
   symlinkSync(mcp, hooks);
   put(project, ".mcp.json", "{");
-  expect(cli(["snapshot", "save", "unobserved"]).exit).toBe(3);
+  const unobserved = cli(["snapshot", "save", "unobserved"]);
+  expect(unobserved.exit).toBe(0);
+  expect((JSON.parse(unobserved.output) as Envelope).unknown).toContain("EXTENSION_SOURCE_INVALID");
   const unclear = cli(["diff", "configured", "unobserved"]);
   const result = JSON.parse(unclear.output);
   expect(unclear.exit).toBe(3);
@@ -301,7 +303,7 @@ test("unread skill locations block only what they could hide", () => fixture(({ 
   symlinkSync(target, join(home, ".claude/skills/linked"));
   const save = (label: string) => {
     const result = cli(["snapshot", "save", label]);
-    expect(result.exit).toBe(3);
+    expect(result.exit).toBe(0);
     expect(result.output).not.toContain(secret);
   };
   const diff = (from: string, to: string) => {

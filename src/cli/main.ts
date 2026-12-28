@@ -15,14 +15,14 @@ import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegr
 const help = `Usage: agentenv-check [--help | --version]
        agentenv-check doctor [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--project DIR] [--local-names | --json]
        agentenv-check doctor --verify [--json]
-       agentenv-check snapshot save LABEL [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--integrity-cache] [--project DIR] [--json]
+       agentenv-check snapshot save [LABEL] [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--integrity-cache] [--project DIR] [--json]
        agentenv-check snapshot list [--project DIR] [--json]
-       agentenv-check diff BEFORE AFTER [--project DIR] [--local-names | --json]
+       agentenv-check diff [BEFORE AFTER] [--project DIR] [--local-names | --json]
        agentenv-check report --from BEFORE --to AFTER [--project DIR] [--local-names | --json]
 
   doctor                Inspect installed agents and extensions
-  snapshot              Save the current state, or list the saved snapshots
-  diff                  Compare two snapshots
+  snapshot              Save the current state, or list the saved snapshots. LABEL defaults to the date and time
+  diff                  Compare two snapshots, or the latest two without labels
   report                Compare two snapshots, counting unverified session execution as missing
   --verify              Check the running file against its build manifest
   --local-names         Show names, and changed plugin files in diff and report, in this terminal

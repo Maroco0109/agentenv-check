@@ -2,6 +2,31 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-28 · Simple first run
+
+Branch `feat/simple-first-run`. No related issue. This is step 4 of the [plan](PLAN.md).
+
+**Changed**
+
+- **A saved snapshot exits with 0.** It used to exit with 3 when the scan had gaps, which looked like a failed save. The gaps are now listed under a heading and included in `unknown`. Scripts that relied on 3 from `snapshot save` should use the exit code of `doctor`, because `unknown` also holds limits that never caused a 3, such as `NO_SESSION_EVIDENCE`.
+- **`snapshot save` works without a label** and uses the local date and time. Saves within the same second get a suffix such as `-2`.
+- **`diff` works without labels** and compares the two snapshots that were saved last.
+
+**Decisions**
+
+- `diff` orders snapshots by save time, so chosen labels and automatic ones can be mixed.
+- An unreadable record may be newer than the two that are compared. `diff` names it and does not report a clean result.
+- `diff` with one label is still rejected, and `report` still needs both labels.
+- Partial plugin coverage had no reason code of its own on save. It is now reported as `INVENTORY_INCOMPLETE`, the code that `diff` already used.
+
+**Known gaps**
+
+- An automatic label shows local time, while `createdAt` and `snapshot list` use UTC. In JSON output the two together reveal the time zone offset.
+
+**Next candidates**
+
+- Step 5 of the plan, detecting edited skills, hooks, and MCP servers.
+
 ## 2026-12-28 · Run on Node
 
 [PR #5](https://github.com/Maroco0109/agentenv-check/pull/5), branch `feat/run-on-node`. No related issue. This is step 3 of the [plan](PLAN.md).

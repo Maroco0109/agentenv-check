@@ -223,7 +223,9 @@ test("P10 candidate version comparisons require both sides and preserve independ
     expect(doctor.report.reasons).toContain(reason);
     expect(doctor.report.data.executables).toEqual([]);
   }
-  expect(save("wrong-candidate", { executables: [mismatches[0][0]] }).exit).toBe(3);
+  const saved = save("wrong-candidate", { executables: [mismatches[0][0]] });
+  expect(saved.exit).toBe(0);
+  expect(saved.report.unknown).toContain("EXECUTABLE_CANDIDATE_UNMATCHED");
   expect(save("omitted").exit).toBe(0);
   for (const label of ["wrong-candidate", "omitted"]) {
     const diff = run<Comparison>(["diff", "observed", label]);

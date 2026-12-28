@@ -58,12 +58,12 @@ test("T06 CLI compares same version content and activation against the specified
   put(join(cache, ".codex-plugin/plugin.json"), '{"version":"1.4.0"}');
   put(readme, "unshareable marker before");
   const savedBefore = run(["snapshot", "save", "before"]);
-  expect(savedBefore.exit).toBe(3);
-  expect(run(["snapshot", "save", "unchanged"]).exit).toBe(3);
+  expect(savedBefore.exit).toBe(0);
+  expect(run(["snapshot", "save", "unchanged"]).exit).toBe(0);
   put(readme, "unshareable marker after");
   put(config, `[plugins."${pluginName}"]\nenabled = false\n`);
   const savedAfter = run(["snapshot", "save", "after"]);
-  expect(savedAfter.exit).toBe(3);
+  expect(savedAfter.exit).toBe(0);
   const result = run(["diff", "before", "after"]);
   expect(result.exit).toBe(1);
   const compared = result.report.data as Comparison;
@@ -184,6 +184,68 @@ test("an unchanged result never covers an edit that the scan could have missed s
       rmSync(full, { recursive: true });
     }
   }
+}));
+
+test("a save succeeds with gaps in the scan and lists them", () => fixture(({ home, project, run }) => {
+  put(join(home, ".codex/plugins/cache/market/example/local/.codex-plugin/plugin.json"), '{"version":"1.0.0"}');
+  expect(run(["doctor"]).exit).toBe(3);
+  const saved = run(["snapshot", "save", "partial"]);
+  expect([saved.exit, saved.report.result]).toEqual([0, "success"]);
+  expect(saved.report.unknown).toContain("INVENTORY_INCOMPLETE");
+  put(join(project, ".mcp.json"), "{");
+  const human = run(["snapshot", "save", "invalid"], project, { human: true });
+  expect(human.exit).toBe(0);
+  expect(human.text).toContain(`  Gaps and warnings from this scan
+    EXTENSION_SOURCE_INVALID
+    INVENTORY_INCOMPLETE · some installation details could not be observed
+`);
+}));
+
+test("snapshots without a label are named by date and time, and diff compares the latest two", () => fixture(({ home, project, other, stateHome, run }) => {
+  const none = run(["diff"]);
+  expect([none.exit, none.report.result, none.report.reasons]).toEqual([2, "invalid", ["TWO_SNAPSHOTS_REQUIRED"]]);
+  expect(existsSync(stateHome)).toBe(false);
+  const pattern = /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d(-\d)?$/;
+  const save = () => (run(["snapshot", "save"]).report.data as { label: string }).label;
+  const first = save();
+  expect(first).toMatch(pattern);
+  expect(run(["diff"], project, { human: true }).text).toContain("This project has 1.");
+
+  // Saves within one second still get their own labels.
+  const labels = [first, save(), save()];
+  expect(new Set(labels).size).toBe(3);
+  for (const label of labels) expect(label).toMatch(pattern);
+  expect((run(["snapshot", "list"]).report.data as { label: string }[]).map((row) => row.label)).toEqual(labels);
+  const same = run(["diff"]);
+  expect(same.exit).toBe(0);
+  expect(same.report.data).toMatchObject({ before: { label: labels[1] }, after: { label: labels[2] } });
+
+  // The order follows the time of the save, not the label.
+  put(join(home, ".claude/skills/example/SKILL.md"), "added");
+  run(["snapshot", "save", "0-named"]);
+  const changed = run(["diff"]);
+  expect(changed.exit).toBe(1);
+  expect(changed.report.data).toMatchObject({ before: { label: labels[2] }, after: { label: "0-named" } });
+  expect(run(["diff"], other).report.reasons).toEqual(["TWO_SNAPSHOTS_REQUIRED"]);
+  for (const args of [["diff", first], ["diff", first, first, first], ["snapshot", "save", "a", "b"], ["snapshot", "save", ""], ["report"]]) {
+    expect(run(args).exit).toBe(2);
+  }
+}));
+
+test("diff without labels says when it skipped a record it could not read", () => fixture(({ project, stateHome, run }) => {
+  for (const label of ["one", "two", "three"]) run(["snapshot", "save", label]);
+  const projects = join(stateHome, "agentenv-check/projects");
+  const record = (label: string) => join(projects, readdirSync(projects)[0]!, `snapshot-${label}.json`);
+  writeFileSync(record("three"), "{}");
+  const skipped = run(["diff"]);
+  expect([skipped.exit, skipped.report.result]).toEqual([3, "unknown"]);
+  expect(skipped.report.unknown).toContain("SNAPSHOT_RECORD_UNREADABLE");
+  expect(skipped.report.data).toMatchObject({ before: { label: "one" }, after: { label: "two" } });
+  expect(run(["diff"], project, { human: true }).text).toContain("Skipped the unreadable record three.");
+  expect(run(["diff", "one", "two"]).exit).toBe(0);
+  writeFileSync(record("two"), "{}");
+  const short = run(["diff"]);
+  expect([short.exit, short.report.reasons]).toEqual([2, ["TWO_SNAPSHOTS_REQUIRED", "SNAPSHOT_RECORD_UNREADABLE"]]);
 }));
 
 test("T07 labels are immutable and history is scoped to the chosen project", () => fixture(({ run, other }) => {

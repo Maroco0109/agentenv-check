@@ -178,7 +178,8 @@ test("P7 keeps a directly supplied version unbound when PATH has zero or multipl
 test("P7 history reports one runtime change and retains pending and receipt warnings on each side", () => scenario(({ json, run, snapshot }) => {
   const before = json(["snapshot", "save", "before", evidenceFlag], { input: evidence(omx("0.28.0", { pending: true })) });
   const after = json(["snapshot", "save", "after", evidenceFlag], { input: evidence(omx("0.31.7", { pending: true })) });
-  expect([before.exit, after.exit]).toEqual([3, 3]);
+  expect([before.exit, after.exit]).toEqual([0, 0]);
+  expect(after.report.unknown).toEqual(expect.arrayContaining(["INSTALLATION_PENDING", "RECEIPT_VERSION_MISMATCH"]));
   const old = snapshot("before", before.report.scope.projectId);
   const current = snapshot("after", after.report.scope.projectId);
   expect(current.value.inventory.installations?.[0]).toMatchObject({ executableVersion: "0.31.7", receiptVersion: "0.28.0", pending: true });
@@ -312,7 +313,7 @@ test("P7 reads only opted-in, fixed manager fields and preserves manager files",
     expect(existsSync(stateHome)).toBe(false);
   }
   const saved = json(["snapshot", "save", "manager", ...flags], { input });
-  expect(saved.exit).toBe(3);
+  expect(saved.exit).toBe(0);
   expect(snapshot("manager", saved.report.scope.projectId).value.inventory.installations?.[0]).toMatchObject({
     provider: "omx", receiptVersion: "0.28.0", pending: true, manager: true,
   });

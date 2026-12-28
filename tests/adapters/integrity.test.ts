@@ -29,7 +29,7 @@ function fixture(run: (root: string, put: (path: string, data?: string | Uint8Ar
   }
 }
 
-test("P11 doctor and snapshot save return unknown for an interrupted otherwise complete inventory", () => fixture((home, put) => {
+test("P11 doctor returns unknown and snapshot save lists the gap for an interrupted otherwise complete inventory", () => fixture((home, put) => {
   const project = join(home, "project");
   mkdirSync(project);
   const relative = ".claude/plugins/cache/market/example/1.0.0";
@@ -38,12 +38,16 @@ test("P11 doctor and snapshot save return unknown for an interrupted otherwise c
   put(".claude/plugins/installed_plugins.json", JSON.stringify({
     version: 2, plugins: { "example@market": [{ scope: "user", version: "1.0.0", installPath: cache }] },
   }));
-  function run(args: string[]) {
-    const output = Bun.spawnSync([...cli, ...args, "--project", project, "--json"], {
+  function execute(args: string[]) {
+    const output = Bun.spawnSync([...cli, ...args, "--project", project], {
       env: { HOME: home, PATH: "", XDG_STATE_HOME: join(home, "state") },
     });
     expect(output.stderr.toString()).toBe("");
-    return { exit: output.exitCode, report: JSON.parse(output.stdout.toString()) };
+    return { exit: output.exitCode, text: output.stdout.toString() };
+  }
+  function run(args: string[]) {
+    const { exit, text } = execute([...args, "--json"]);
+    return { exit, report: JSON.parse(text) };
   }
   expect(run(["doctor"])).toMatchObject({ exit: 0, report: { data: { coverage: "complete" } } });
   put(join(relative, "skills", nested(13), "SKILL.md"));
@@ -53,8 +57,15 @@ test("P11 doctor and snapshot save return unknown for an interrupted otherwise c
     }] } },
   });
   expect(run(["snapshot", "save", "interrupted"])).toMatchObject({
-    exit: 3, report: { result: "unknown", reasons: ["INTEGRITY_DEPTH_LIMIT"], data: { label: "interrupted" } },
+    exit: 0, report: {
+      result: "success", reasons: ["INTEGRITY_DEPTH_LIMIT"], unknown: expect.arrayContaining(["INTEGRITY_DEPTH_LIMIT"]), data: { label: "interrupted" },
+    },
   });
+  for (const args of [[], ["--integrity-cache"]]) {
+    const { text } = execute(["snapshot", "save", `human${args.length}`, ...args]);
+    expect(text.split("INTEGRITY_DEPTH_LIMIT")).toHaveLength(2);
+    expect(text).toMatch(/Gaps and warnings from this scan\n(    .*\n)*    INTEGRITY_DEPTH_LIMIT/);
+  }
 }));
 
 test("P11 warm scans revalidate files and reuse every matching hash without reading their contents", () => fixture((home, put) => {

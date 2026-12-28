@@ -26,7 +26,7 @@ The scan bounds `~/.claude.json` to 8 MiB and other settings documents to 256 Ki
 
 ## Installation evidence
 
-`doctor --evidence-stdin` and `snapshot save LABEL --evidence-stdin` can accept user-supplied installation observations for `codex`, `claude-code`, `omx`, `omc`, `gemini`, and `hermes`. A direct version describes the supplied observation. The static runtime row still reports package metadata and the observed executable fingerprint separately. The raw input is discarded after validation.
+`doctor --evidence-stdin` and `snapshot save --evidence-stdin` can accept user-supplied installation observations for `codex`, `claude-code`, `omx`, `omc`, `gemini`, and `hermes`. A direct version describes the supplied observation. The static runtime row still reports package metadata and the observed executable fingerprint separately. The raw input is discarded after validation.
 
 `--harnessctl-readonly` reads the top-level `omx` version from `~/.codex/.omx/harnessctl-receipt.json` and recognizes the ASCII marker `omx` in `~/.local/state/harnessctl/incomplete`. Missing, unsafe, or unreadable records remain unobserved. The bridge reads only from the selected home and uses the same bounded filesystem checks as the plugin adapter. A missing marker leaves completion unverified.
 
@@ -38,7 +38,7 @@ The macOS scan recognizes `ChatGPT.app` and `Claude.app` in the selected home's 
 
 The adapter checks the fixed bundled Codex executable path in ChatGPT and preserves matching PATH aliases in their existing order. App-only candidates stay outside PATH priority. The Claude Desktop bundle version leaves the Claude Code CLI version unobserved by the app adapter.
 
-`doctor` and `snapshot save LABEL` accept candidate-bound executable versions in the `executables` section of `--evidence-stdin`. A candidate ID must match the current observation and its provider. Reports retain supplied executable observations independently from bundle and package metadata. App version changes appear in `data.desktopChanges`.
+`doctor` and `snapshot save` accept candidate-bound executable versions in the `executables` section of `--evidence-stdin`. A candidate ID must match the current observation and its provider. Reports retain supplied executable observations independently from bundle and package metadata. App version changes appear in `data.desktopChanges`.
 
 ## Incremental plugin fingerprints
 
