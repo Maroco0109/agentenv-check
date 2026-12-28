@@ -83,6 +83,111 @@ test("T06 CLI compares same version content and activation against the specified
   expect(run(["diff", "before", "unchanged"]).report.result).not.toBe("changed");
 }));
 
+test("local names and changed files appear only in terminal comparisons that ask for them", () => fixture(({ home, project, stateHome, run }) => {
+  const pluginName = "private-plugin@private-market";
+  const cache = join(home, ".codex/plugins/cache/private-market/private-plugin/local");
+  put(join(cache, ".codex-plugin/plugin.json"), '{"version":"1.4.0"}');
+  put(join(cache, "skills/kept/SKILL.md"), "before");
+  put(join(cache, "skills/dropped/SKILL.md"), "before");
+  put(join(home, ".claude/skills/removed-skill/SKILL.md"), "before");
+  run(["snapshot", "save", "before"]);
+  expect(run(["diff", "before", "before"], project, { human: true }).text).toContain("No changes found in what was compared.");
+  put(join(cache, "skills/kept/SKILL.md"), "after");
+  run(["snapshot", "save", "edited"]);
+  rmSync(join(cache, "skills/dropped"), { recursive: true });
+  put(join(cache, "skills/new/SKILL.md"), "after");
+  rmSync(join(home, ".claude/skills/removed-skill"), { recursive: true });
+  put(join(project, ".mcp.json"), JSON.stringify({ mcpServers: { "private-server": {} } }));
+  run(["snapshot", "save", "after"]);
+
+  // The plugin has no settings entry, so its scope is unknown while its cached files stay comparable.
+  const edited = run(["diff", "before", "edited"]);
+  expect(edited.exit).toBe(1);
+  expect(edited.report.reasons).toEqual(["CONTENT_CHANGED"]);
+
+  const named = run(["diff", "before", "after", "--local-names"], project, { human: true });
+  expect(named.exit).toBe(1);
+  expect(named.text).toContain(`codex plugin ${pluginName} [`);
+  expect(named.text).toContain("~ skills/kept/SKILL.md");
+  expect(named.text).toContain("- skills/dropped/SKILL.md");
+  expect(named.text).toContain("+ skills/new/SKILL.md");
+  expect(named.text).toContain("removed-skill [");
+  expect(named.text).toContain("private-server [");
+  expect(run(["report", "--from", "before", "--to", "after", "--local-names"], project, { human: true }).text).toContain(pluginName);
+
+  const hashed = [run(["diff", "before", "after"], project, { human: true }).text, run(["diff", "before", "after"]).text,
+    run(["report", "--from", "before", "--to", "after"]).text];
+  for (const text of hashed) {
+    for (const name of ["private-plugin", "removed-skill", "skills/", "private-server"]) expect(text).not.toContain(name);
+  }
+  expect(hashed[0]).toContain("Add --local-names");
+  for (const args of [["diff", "before", "after", "--local-names"], ["snapshot", "list", "--local-names"]]) {
+    const rejected = run(args);
+    expect([rejected.exit, rejected.report.reasons]).toEqual([2, ["INVALID_ARGUMENTS"]]);
+  }
+
+  const { before } = run(["diff", "before", "after"]).report.data as Comparison;
+  const projects = join(stateHome, "agentenv-check/projects");
+  const details = join(projects, readdirSync(projects)[0]!, `details-${before.id}.json`);
+  expect(statSync(details).mode & 0o777).toBe(0o600);
+  // An unusable record only costs the names.
+  const target = join(stateHome, "elsewhere.json");
+  writeFileSync(target, readFileSync(details), { mode: 0o600 });
+  rmSync(details);
+  symlinkSync(target, details);
+  expect(run(["diff", "before", "after", "--local-names"], project, { human: true }).exit).toBe(1);
+  rmSync(details);
+  const older = run(["diff", "before", "after", "--local-names"], project, { human: true });
+  expect(older.exit).toBe(1);
+  expect(older.text).toContain("changed files were not recorded");
+  expect(older.text).toContain("Local names and files are not available for before.");
+}));
+
+test("an unchanged result never covers an edit that the scan could have missed silently", () => fixture(({ home, run }) => {
+  const plugin = join(home, ".codex/plugins/cache/market/plugin");
+  put(join(plugin, "1.0.0/.codex-plugin/plugin.json"), '{"name":"plugin","version":"1.0.0"}');
+  put(join(plugin, "1.0.0/skills/sample/SKILL.md"), "before");
+  const skill = join(home, ".claude/skills/sample/SKILL.md");
+  put(skill, "before");
+  run(["snapshot", "save", "one"]);
+  put(skill, "after");
+  run(["snapshot", "save", "two"]);
+  const edited = run(["diff", "one", "two"]);
+  expect(edited.exit).toBe(0);
+  expect((edited.report.data as { limits: string[] }).limits).toContain("EXTENSION_CONTENT_NOT_OBSERVED");
+
+  // A link to a version folder beside it adds nothing that the scan does not read.
+  symlinkSync("1.0.0", join(plugin, "latest"));
+  run(["snapshot", "save", "linked"]);
+  put(join(plugin, "1.0.0/skills/sample/SKILL.md"), "after");
+  run(["snapshot", "save", "linked-edited"]);
+  expect(run(["diff", "linked", "linked-edited"]).report.reasons).toEqual(["CONTENT_CHANGED"]);
+
+  // Any other link may be the version in use, and its target is not read.
+  const target = join(home, "elsewhere");
+  put(join(target, "skills/sample/SKILL.md"), "before");
+  symlinkSync(target, join(plugin, "2.0.0"));
+  run(["snapshot", "save", "three"]);
+  put(join(target, "skills/sample/SKILL.md"), "after");
+  run(["snapshot", "save", "four"]);
+  expect(run(["diff", "three", "four"]).exit).toBe(3);
+  rmSync(join(plugin, "2.0.0"));
+
+  run(["snapshot", "save", "five"]);
+  const unsupported = [".codex/plugins/cache/_folder", ".codex/plugins/cache/market/_folder", ".codex/plugins/cache/market/plugin/_2"];
+  for (const [index, path] of unsupported.entries()) {
+    for (const link of [false, true]) {
+      const full = join(home, path);
+      if (link) symlinkSync(target, full);
+      else mkdirSync(full);
+      const label = `unsupported-${index}-${link}`;
+      run(["snapshot", "save", label]);
+      expect([path, link, run(["diff", "five", label]).exit]).toEqual([path, link, 3]);
+      rmSync(full, { recursive: true });
+    }
+  }
+}));
+
 test("T07 labels are immutable and history is scoped to the chosen project", () => fixture(({ run, other }) => {
   const first = run(["snapshot", "save", "before"]);
   expect(first.exit).toBe(0);
@@ -205,7 +310,7 @@ test("P11 cache labels are scoped and invalid inputs remain distinct from a full
     expect(save.exit).toBe(2);
     expect(save.report.reasons).toEqual(["SNAPSHOT_UNAVAILABLE"]);
   }
-  expect(readdirSync(records).sort()).toEqual(["snapshot-corrupt.json", "snapshot-no-index.json"]);
+  expect(readdirSync(records).filter(name => name.startsWith("snapshot-")).sort()).toEqual(["snapshot-corrupt.json", "snapshot-no-index.json"]);
   const listed = run(["snapshot", "list"], project);
   expect(listed.exit).toBe(3);
   expect(listed.report).toMatchObject({ result: "unknown", reasons: ["SNAPSHOT_RECORD_UNREADABLE"], data: [{ label: "no-index" }] });

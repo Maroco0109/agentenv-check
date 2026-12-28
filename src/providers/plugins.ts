@@ -1,8 +1,9 @@
+import { readlinkSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { identity, isLocalPluginVersion } from "../domain/model";
 import type { Evidence, Inventory, Observation } from "../domain/model";
-import type { IntegrityCache } from "./integrity-cache";
 import { failure, fingerprint, inside, list, metadata, object, pluginManifests, sameProject } from "./plugin-files";
+import type { ContentOptions } from "./plugin-files";
 import { pluginComponent, pluginIdentifier, vendorPluginClaims, vendorPluginProviders } from "./vendor-plugins";
 
 type PluginProvider = "codex" | "claude-code";
@@ -52,7 +53,7 @@ function configure(
   return result;
 }
 
-function readDeclarations(home: string, path: string, name: string, item: Observation, legacyCodex: boolean, cache?: IntegrityCache) {
+function readDeclarations(home: string, path: string, name: string, item: Observation, legacyCodex: boolean, content?: ContentOptions) {
   const evidence = item.pluginEvidence ??= {};
   const required: string[] = [];
   const manifestStamps = new Map<string, string>();
@@ -94,32 +95,37 @@ function readDeclarations(home: string, path: string, name: string, item: Observ
     item.version = null;
     item.reasons.push("PLUGIN_MANIFEST_VERSION_CONFLICT");
   }
-  item.content = fingerprint(home, path, { pluginId: item.id, cache, manifestStamps, requiredManifests: required });
+  item.content = fingerprint(home, path, { ...content, pluginId: item.id, manifestStamps, requiredManifests: required });
   if (Object.keys(evidence).length === 0) delete item.pluginEvidence;
   return unreadable;
 }
 
-function codexCached(home: string, key: string, item: Observation, scan: Scan, cache?: IntegrityCache) {
+function codexCached(home: string, key: string, item: Observation, scan: Scan, content?: ContentOptions) {
   const [name, marketplace] = key.split("@");
   const folder = join(codexCache, marketplace!, name!);
   try {
-    const entries = list(home, folder).filter((entry) => entry.isDirectory() && pluginComponent.test(entry.name));
+    const listed = list(home, folder).filter((entry) => !entry.name.startsWith("."));
+    const folders = listed.filter((entry) => entry.isDirectory());
+    // A link can be the version in use, so it counts as another version unless it only names a folder beside it.
+    const links = listed.filter((entry) => entry.isSymbolicLink()
+      && !folders.some((sibling) => sibling.name === readlinkSync(join(home, folder, entry.name))));
+    const entries = [...folders, ...links];
     if (entries.length > 1) {
       item.reasons.push("MULTIPLE_CACHED_VERSIONS");
       return;
     }
     const entry = entries[0];
-    if (!entry) return;
+    if (!entry?.isDirectory() || !pluginComponent.test(entry.name)) return;
     const folderVersion = theirVersion(entry.name);
     if (folderVersion !== null && folderVersion !== "unknown") item.pluginEvidence = { folder: folderVersion };
-    if (readDeclarations(home, join(folder, entry.name), name!, item, true, cache)) scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
+    if (readDeclarations(home, join(folder, entry.name), name!, item, true, content)) scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
     item.reasons.push("CACHE_CONTENT_ONLY");
   } catch (error) {
     if (failure(error) !== "missing") scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
   }
 }
 
-function codex(home: string, project: string, scan: Scan, displayNames?: DisplayNames, cache?: IntegrityCache) {
+function codex(home: string, project: string, scan: Scan, displayNames?: DisplayNames, content?: ContentOptions) {
   const user = metadata(home, ".codex/config.toml", true);
   const local = metadata(project, ".codex/config.toml", true);
   if (user.error === "unavailable") scan.reasons.push("CODEX_CONFIG_UNAVAILABLE");
@@ -142,7 +148,12 @@ function codex(home: string, project: string, scan: Scan, displayNames?: Display
   if (collected.size > 256) scan.reasons.push("CODEX_PLUGIN_LIMIT");
   // Links are not followed, so a linked folder may hold plugins that the scan does not list.
   function cachedFolders(path: string): string[] {
-    const entries = list(home, path).filter(entry => pluginComponent.test(entry.name));
+    const listed = list(home, path);
+    const entries = listed.filter(entry => pluginComponent.test(entry.name));
+    if (listed.some(entry => (entry.isDirectory() || entry.isSymbolicLink())
+      && !entry.name.startsWith(".") && !entries.includes(entry))) {
+      scan.reasons.push("CODEX_CACHE_UNSUPPORTED_NAME");
+    }
     if (entries.some(entry => entry.isSymbolicLink())) scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
     return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
   }
@@ -173,7 +184,7 @@ function codex(home: string, project: string, scan: Scan, displayNames?: Display
       } else {
         item.enabled = enabled;
       }
-      codexCached(home, key, item, scan, cache);
+      codexCached(home, key, item, scan, content);
       item.reasons.push("CODEX_INSTALL_STATE_UNCONFIRMED");
       displayNames?.set(item.id, key);
       scan.observations.push(item);
@@ -181,7 +192,7 @@ function codex(home: string, project: string, scan: Scan, displayNames?: Display
   }
 }
 
-function claude(home: string, project: string, scan: Scan, displayNames?: DisplayNames, cache?: IntegrityCache) {
+function claude(home: string, project: string, scan: Scan, displayNames?: DisplayNames, content?: ContentOptions) {
   const records = metadata(home, claudeIndex);
   if (records.error === "unavailable") scan.reasons.push("CLAUDE_PLUGIN_INDEX_UNAVAILABLE");
   const layerSources = [
@@ -242,9 +253,9 @@ function claude(home: string, project: string, scan: Scan, displayNames?: Displa
           const [name, marketplace] = key.split("@");
           const payload = relative(home, data.installPath);
           if (inside(data.installPath, join(home, claudeCache, marketplace!, name!))) {
-            if (readDeclarations(home, payload, name!, item, false, cache)) scan.reasons.push("CLAUDE_PLUGIN_DECLARATION_UNAVAILABLE");
+            if (readDeclarations(home, payload, name!, item, false, content)) scan.reasons.push("CLAUDE_PLUGIN_DECLARATION_UNAVAILABLE");
           } else {
-            item.content = fingerprint(home, payload, { pluginId: item.id, cache });
+            item.content = fingerprint(home, payload, { ...content, pluginId: item.id });
           }
         } else {
           item.reasons.push("INSTALL_PAYLOAD_UNAVAILABLE");
@@ -309,11 +320,11 @@ function mergeVendorPlugins(
 }
 
 export function discoverPlugins(
-  home: string, project: string, displayNames?: DisplayNames, vendorPlugins?: Evidence["vendorPlugins"], cache?: IntegrityCache,
+  home: string, project: string, displayNames?: DisplayNames, vendorPlugins?: Evidence["vendorPlugins"], content?: ContentOptions,
 ): Scan {
   const scan: Scan = { observations: [], reasons: [], coverage: "complete" };
-  codex(home, project, scan, displayNames, cache);
-  claude(home, project, scan, displayNames, cache);
+  codex(home, project, scan, displayNames, content);
+  claude(home, project, scan, displayNames, content);
   scan.coverage = scan.reasons.length || scan.observations.some((item) => item.installed === null) ? "partial" : "complete";
   if (vendorPlugins) mergeVendorPlugins(scan, vendorPlugins, project, displayNames);
   scan.observations.sort((a, b) => a.id.localeCompare(b.id));

@@ -163,9 +163,14 @@ const componentDirs = ["skills", "commands", "agents", "hooks", "scripts"];
 const componentName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const ruleVersion = "plugin-content-v2";
 
-type FingerprintOptions = {
-  pluginId: string;
+export type ContentOptions = {
   cache?: IntegrityCache;
+  /** Collects the relative path and digest of every fingerprinted file by plugin. */
+  files?: Map<string, [path: string, digest: string][]>;
+};
+
+type FingerprintOptions = ContentOptions & {
+  pluginId: string;
   requiredManifests?: readonly string[];
   manifestStamps?: ReadonlyMap<string, string>;
 };
@@ -278,6 +283,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
 
   options.cache?.record(recorded);
   files.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  options.files?.set(options.pluginId, files);
   return {
     digest: digest(JSON.stringify([ruleVersion, files])),
     coverage: "partial",

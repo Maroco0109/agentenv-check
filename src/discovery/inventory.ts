@@ -7,6 +7,7 @@ import { createIntegrityCache } from "../providers/integrity-cache";
 import { discoverPlugins } from "../providers/plugins";
 import { discoverDesktopApps } from "./desktop";
 import type { AppRoots } from "./desktop";
+import type { ContentOptions } from "../providers/plugin-files";
 import { runtimeMetadata } from "./runtime-metadata";
 import type {
   Evidence, ExecutableEvidence, InstallationEvidence, IntegrityEntry, InstallationObservation, Inventory, Observation, ProviderId,
@@ -25,6 +26,7 @@ export interface DiscoveryOptions {
   home?: string;
   path?: string;
   displayNames?: Map<string, string>;
+  pluginFiles?: ContentOptions["files"];
   evidence?: Evidence;
   appRoots?: AppRoots;
   integrityCache?: boolean;
@@ -198,7 +200,8 @@ export function discover(project: string, options: DiscoveryOptions = {}): Inven
 
   const integrity = options.integrityCache || options.reuseIntegrity !== undefined
     ? createIntegrityCache(options.integrityCache === true, options.reuseIntegrity) : undefined;
-  const plugins = discoverPlugins(home, canonical, options.displayNames, options.evidence?.vendorPlugins, integrity);
+  const plugins = discoverPlugins(home, canonical, options.displayNames, options.evidence?.vendorPlugins,
+    { cache: integrity, files: options.pluginFiles });
   for (const reason of plugins.reasons) reasons.add(reason);
   observations.push(...plugins.observations);
   const extensions = discoverExtensions(home, canonical, options.displayNames);

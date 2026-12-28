@@ -310,12 +310,13 @@ test("unread skill locations block only what they could hide", () => fixture(({ 
     const { data, unknown } = JSON.parse(result.output);
     return [result.exit, data.changes.map((row: { reasons: string[] }) => row.reasons[0]), unknown];
   };
+  const limits = ["EXTENSION_CONTENT_NOT_OBSERVED", "EXTENSION_SOURCE_PARTIALLY_OBSERVED"];
   save("base");
   put(home, ".claude/skills/added/SKILL.md", secret);
   save("added");
-  expect(diff("base", "added")).toEqual([1, ["OBSERVATION_ADDED"], ["EXTENSION_SOURCE_PARTIALLY_OBSERVED"]]);
-  expect(diff("added", "base")).toEqual([1, ["OBSERVATION_REMOVED"], ["EXTENSION_SOURCE_PARTIALLY_OBSERVED"]]);
-  expect(diff("base", "base")).toEqual([3, [], ["EXTENSION_SOURCE_PARTIALLY_OBSERVED"]]);
+  expect(diff("base", "added")).toEqual([1, ["OBSERVATION_ADDED"], limits]);
+  expect(diff("added", "base")).toEqual([1, ["OBSERVATION_REMOVED"], limits]);
+  expect(diff("base", "base")).toEqual([0, [], limits]);
 
   // A skill replaced by a link may still exist behind it.
   rmSync(join(home, ".claude/skills/added"), { recursive: true });

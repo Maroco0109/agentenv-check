@@ -1,5 +1,5 @@
 import type { Snapshot } from "../storage/snapshots";
-import { desktopGapReasons, extensionSourceKey, isExtensionKind, isPathRuntime, semanticObservation } from "./model";
+import { desktopGapReasons, extensionSourceKey, extensionSourceReasons, isExtensionKind, isPathRuntime, semanticObservation } from "./model";
 import type { DesktopApp, ExecutableEvidence, InstallationObservation, Observation, ProviderId, Result } from "./model";
 
 export interface InstallationChange {
@@ -41,6 +41,8 @@ interface Comparison {
   result: Result;
   reasons: string[];
   unknown: string[];
+  /** The part of `unknown` that this tool leaves out by design, equally on both sides. It does not affect the result. */
+  limits: string[];
   changes: Change[];
   installationChanges?: InstallationChange[];
   desktopChanges?: DesktopChange[];
@@ -141,7 +143,23 @@ function comparePluginEvidence(before: Observation, after: Observation, reasons:
   }
 }
 
-function compareObservation(before: Observation, after: Observation, unknown: Set<string>): string[] {
+/** This reason is set only for a plugin with a single cached version, so an unknown scope does not make its files ambiguous. */
+function cachedOnly(item: Observation): boolean {
+  return item.reasons.includes("CACHE_CONTENT_ONLY");
+}
+
+/**
+ * Whether this item never has a fingerprint, as opposed to one that could not be read. An item without a
+ * version stays a gap because an update to it would go unnoticed. An embedded CLI follows its desktop app version.
+ */
+function withoutContent(item: Observation): boolean {
+  const reasons = item.content.integrity?.reasons;
+  return item.content.digest === null && (item.kind === "runtime" && (item.version !== null || item.embeddedOnly === true) || isVendorOnly(item)
+    // Labels such as "local" and "dev" stay the same across updates.
+    || (/\d/.test(item.version ?? "") || item.revision !== null) && reasons?.length === 1 && reasons[0] === "INTEGRITY_NO_ELIGIBLE_FILES");
+}
+
+function compareObservation(before: Observation, after: Observation, unknown: Set<string>, limits: Set<string>): string[] {
   const reasons: string[] = [];
   const fields = {
     version: "VERSION_CHANGED",
@@ -194,11 +212,11 @@ function compareObservation(before: Observation, after: Observation, unknown: Se
   const compatible = observedBefore.digest !== null && observedAfter.digest !== null
     && observedBefore.coverage === observedAfter.coverage && observedBefore.coverage !== "unknown"
     && before.source === after.source && before.scope === after.scope
-    && (before.kind !== "plugin" || (before.scope !== "unknown"
+    && (before.kind !== "plugin" || ((before.scope !== "unknown" || cachedOnly(before) && cachedOnly(after))
       && observedBefore.fileSetDigest !== undefined && observedAfter.fileSetDigest !== undefined
       && observedBefore.ruleVersion !== undefined && observedBefore.ruleVersion === observedAfter.ruleVersion));
   if (!compatible) {
-    unknown.add("CONTENT_NOT_COMPARABLE");
+    (withoutContent(before) && withoutContent(after) ? limits : unknown).add("CONTENT_NOT_COMPARABLE");
     lostEvidence ||= observedBefore.digest !== null;
   } else if (observedBefore.fileSetDigest !== observedAfter.fileSetDigest) {
     reasons.push("CONTENT_FILE_SET_CHANGED");
@@ -206,7 +224,7 @@ function compareObservation(before: Observation, after: Observation, unknown: Se
   } else if (observedBefore.digest !== observedAfter.digest) {
     reasons.push("CONTENT_CHANGED");
   } else if (observedAfter.coverage === "partial") {
-    unknown.add("CONTENT_PARTIALLY_OBSERVED");
+    limits.add("CONTENT_PARTIALLY_OBSERVED");
   }
   if (before.verified === true && (reasons.length > 0 || lostEvidence)) {
     reasons.push("PREVIOUS_VERIFICATION_STALE");
@@ -238,7 +256,7 @@ function groupBy<T, Key>(values: Iterable<T>, key: (value: T) => Key): Map<Key, 
   return result;
 }
 
-function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<string>): Change[] {
+function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<string>, limits: Set<string>): Change[] {
   const leftSources = new Map(before.inventory.extensionSources?.map(row => [extensionSourceKey(row), row]));
   const rightSources = new Map(after.inventory.extensionSources?.map(row => [extensionSourceKey(row), row]));
   const comparable = new Set<string>();
@@ -252,7 +270,8 @@ function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<strin
       && JSON.stringify(left.unresolved) === JSON.stringify(right.unresolved)) {
       // Nothing outside the same unread locations is hidden on either side, so the remaining rows can be compared.
       comparable.add(key);
-      unknown.add("EXTENSION_SOURCE_PARTIALLY_OBSERVED");
+      const unavailable = [left, right].some(source => source.reason === "EXTENSION_SOURCE_UNAVAILABLE");
+      (unavailable ? unknown : limits).add("EXTENSION_SOURCE_PARTIALLY_OBSERVED");
     } else {
       unknown.add("EXTENSION_SOURCE_NOT_COMPARABLE");
     }
@@ -270,7 +289,10 @@ function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<strin
       unknown.add("EXTENSION_SOURCE_NOT_COMPARABLE");
       continue;
     }
-    if (previous.length === current.length) continue;
+    if (previous.length === current.length) {
+      limits.add("EXTENSION_CONTENT_NOT_OBSERVED");
+      continue;
+    }
     changes.push({
       provider: row.provider, kind: row.kind, id: row.id,
       before: previous[0] ?? null, after: current[0] ?? null,
@@ -339,13 +361,25 @@ function absenceObservable(snapshot: Snapshot, item: Observation): boolean {
   });
 }
 
+// These are compared on their own or leave the plugin and CLI lists complete.
+const separateReasons = new Set<string>([
+  "MULTIPLE_RUNTIME_CANDIDATES", "PLUGIN_MANIFEST_VERSION_CONFLICT", ...extensionSourceReasons, ...desktopGapReasons,
+]);
+
+/** Whether the inventory is incomplete only because local files never prove some installations. */
+function completeByDesign({ inventory }: Snapshot): boolean {
+  return inventory.coverage === "complete" || inventory.coverage === "partial" && inventory.reasons.every(reason =>
+    separateReasons.has(reason) || reason.startsWith("EXECUTABLE_") || reason.startsWith("VENDOR_PLUGIN_"));
+}
+
 export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison {
   if (before.inventory.projectId !== after.inventory.projectId) {
-    return { result: "invalid", reasons: ["PROJECT_SCOPE_MISMATCH"], unknown: [], changes: [] };
+    return { result: "invalid", reasons: ["PROJECT_SCOPE_MISMATCH"], unknown: [], limits: [], changes: [] };
   }
 
   const unknown = new Set<string>();
-  const changes = compareExtensions(before, after, unknown);
+  const limits = new Set<string>();
+  const changes = compareExtensions(before, after, unknown, limits);
   const desktopChanges = compareDesktop(before, after, unknown);
   const beforeObservations = before.inventory.observations.filter(row => !isExtensionKind(row.kind));
   const afterObservations = after.inventory.observations.filter(row => !isExtensionKind(row.kind));
@@ -355,7 +389,7 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
   const removals: Observation[] = [];
   const incomparableGroups = new Set<string>();
   const complete = before.inventory.coverage === "complete" && after.inventory.coverage === "complete";
-  if (!complete) unknown.add("INVENTORY_INCOMPLETE");
+  if (!complete) (completeByDesign(before) && completeByDesign(after) ? limits : unknown).add("INVENTORY_INCOMPLETE");
   const sameMethod = before.toolVersion === after.toolVersion;
   const previousVendorProviders = before.inventory.vendorProviders ?? [];
   const currentVendorProviders = after.inventory.vendorProviders ?? [];
@@ -405,7 +439,7 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
     }
     if (!previous[0]) additions.push(current[0]!);
     else if (!current[0]) removals.push(previous[0]);
-    else add(previous[0], current[0], compareObservation(previous[0], current[0], unknown));
+    else add(previous[0], current[0], compareObservation(previous[0], current[0], unknown, limits));
   }
 
   const matched = new Set<Observation>();
@@ -427,7 +461,7 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
   function addReplacement(previous: Observation, current: Observation) {
     matched.add(previous);
     matched.add(current);
-    const reasons = compareObservation(previous, current, unknown);
+    const reasons = compareObservation(previous, current, unknown, limits);
     if (previous.kind === "runtime") reasons.unshift("RUNTIME_CANDIDATE_REPLACED");
     if (previous.verified === true && !reasons.includes("PREVIOUS_VERIFICATION_STALE")) {
       reasons.push("PREVIOUS_VERIFICATION_STALE");
@@ -602,7 +636,8 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
   return {
     result: detectedChanges.length > 0 ? "changed" : unknown.size > 0 ? "unknown" : "success",
     reasons: [...new Set(detectedChanges.flatMap(change => change.reasons))].sort(),
-    unknown: [...unknown].sort(),
+    unknown: [...new Set([...unknown, ...limits])].sort(),
+    limits: [...limits].filter(code => !unknown.has(code)).sort(),
     changes,
     ...(installationChanges.length > 0 ? { installationChanges } : {}),
     ...(desktopChanges.length > 0 ? { desktopChanges } : {}),
