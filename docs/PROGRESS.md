@@ -4,7 +4,7 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-28 · Fewer commands
 
-Branch `refactor/comparison-commands`. No related issue. This is step 2 of the [plan](PLAN.md).
+Pull request [#4](https://github.com/Maroco0109/agentenv-check/pull/4), branch `refactor/comparison-commands`. No related issue. This is step 2 of the [plan](PLAN.md).
 
 **Changed**
 
