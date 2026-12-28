@@ -100,7 +100,7 @@ JSON reports show the supplied claim under `pluginEvidence.vendor` and retain lo
 
 `doctor` lists observed `SKILL.md` files, configured hook event keys, and configured MCP server keys. The JSON `extensionSources` array gives the coverage of each provider, kind, scope, and source. This includes settings that were checked and found empty. A hook count describes configured events. Session execution and MCP connectivity remain unverified.
 
-Comparisons can confirm a skill, hook event, or MCP key change when both snapshots completely enumerate the matching source. Unreadable, unsupported, or untrusted sources can leave the comparison unresolved. [Compatibility and evidence](compatibility.md)
+Comparisons can confirm a skill, hook event, or MCP key change when both snapshots completely enumerate the matching source. Skills can also be compared when both snapshots have the same unread skill locations. Unreadable, unsupported, or untrusted sources can leave the comparison unresolved. [Compatibility and evidence](compatibility.md)
 
 ## Desktop apps and executable candidates
 
