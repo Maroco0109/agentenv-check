@@ -18,7 +18,7 @@ bun dist/agentenv-check.js diff before-01 after-01 --project . --json
 bun dist/agentenv-check.js report --from before-01 --to after-01 --project .
 ```
 
-Use fresh labels for each comparison. A label is immutable within its project. `snapshot list` shows the saved labels and IDs. If a saved record cannot be validated, the list still shows the others, names the unreadable label in human output, and returns exit code 3 with `SNAPSHOT_RECORD_UNREADABLE`. A linked or otherwise unsafe record stops the listing with exit code 4. A save can return exit code 3 and still create a snapshot with partial inventory.
+Use fresh labels for each comparison. A label is immutable within its project. `snapshot list` shows the saved labels and IDs. If a saved record cannot be validated, the list still shows the others, names the unreadable label in human output, and returns exit code 3 with `SNAPSHOT_RECORD_UNREADABLE`. A linked record, or one that changes while being read, stops the listing with exit code 4. A save can return exit code 3 and still create a snapshot with partial inventory.
 
 The built CLI performs a static scan in `doctor`. It reads local metadata without starting agent executables or making network requests. A snapshot captures that inventory. `diff` compares two snapshots in the same project, and `report` includes any recorded probe attempts for that pair.
 

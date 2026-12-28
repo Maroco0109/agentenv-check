@@ -11,7 +11,7 @@ Branch `fix/observation-coverage`. No issue or pull request yet.
 - **Additions and removals** depend on the scan that could hide the item. Previously any partial inventory suppressed them, and every Codex plugin makes the inventory partial because its installation is unobserved. Unconfirmed items now appear in `data.unconfirmedPresence`. Linked Codex cache folders and skipped PATH entries now report a gap, because each can hide an item.
 - **Claude Code MCP servers** in the user and local scopes come from `~/.claude.json`. The settings files that were read before do not hold MCP servers.
 - **Plugin fingerprints** cover plugins with thousands of files. The previous limit of 64 entries left larger plugins without a fingerprint.
-- **`snapshot list`** keeps working when one record is damaged and returns exit code 3. An unsafe record still stops it with exit code 4.
+- **`snapshot list`** keeps working when one record is damaged and returns exit code 3. A linked record, or one that changes while being read, still stops it with exit code 4.
 - **Type checking** runs locally and in both workflows from a pinned compiler in `tools/typecheck`.
 - **Installer tests** resolve the real Python interpreter, so they pass when `python3` is a version manager shim.
 
@@ -27,6 +27,7 @@ Branch `fix/observation-coverage`. No issue or pull request yet.
 - Claude Code reads `.mcp.json` from parent directories. The scan reads only the selected directory.
 - File and folder names that look like credentials, such as `auth`, are excluded from fingerprints. A plugin's own `.mcp.json` is also outside the fingerprint.
 - One linked skill folder leaves its whole skill source unresolved.
+- A supplied executable version still binds to the only absolute PATH candidate when a skipped PATH entry could come first.
 - The integrity index holds 1,024 entries, so very large plugins are only partly reused.
 
 **Next candidates**
