@@ -20,7 +20,9 @@ bun dist/agentenv-check.js report --from before-01 --to after-01 --project .
 
 Use fresh labels for each comparison. A label is immutable within its project. `snapshot list` shows the saved labels and IDs. If a saved record cannot be validated, the list still shows the others, names the unreadable label in human output, and returns exit code 3 with `SNAPSHOT_RECORD_UNREADABLE`. A linked record, or one that changes while being read, stops the listing with exit code 4. A save can return exit code 3 and still create a snapshot with partial inventory.
 
-The built CLI performs a static scan in `doctor`. It reads local metadata without starting agent executables or making network requests. A snapshot captures that inventory. `diff` compares two snapshots in the same project, and `report` includes any recorded probe attempts for that pair.
+The built CLI performs a static scan in `doctor`. It reads local metadata without starting agent executables or making network requests. A snapshot captures that inventory. `diff` compares two snapshots in the same project, and `report` adds that session execution is unverified for both snapshots. A report therefore exits with 3 when nothing changed. Use `diff` to check for changes in a script.
+
+Snapshots live under `$XDG_STATE_HOME/agentenv-check` or `~/.local/state/agentenv-check`. Existing agent configuration stays in place.
 
 ### Read the results
 
@@ -45,16 +47,16 @@ The corresponding `diff --json` includes these fields. `data.changes` holds the 
 }
 ```
 
-By default, human output uses short hashed aliases for observations. Add `--local-names` to `doctor`, `diff`, or `report` to show plugin, skill, hook event, and MCP server names in a local terminal. It cannot be combined with `--json`. `snapshot save` keeps these names and the plugin file list in a private details file beside the snapshot. A snapshot saved by an earlier version has no details file, so its items keep their hashed aliases. JSON uses full hashed identifiers and excludes raw plugin names and filesystem paths. Snapshot and plan labels are user-supplied. Keep them generic and review output before sharing it.
+By default, human output uses short hashed aliases for observations. Add `--local-names` to `doctor`, `diff`, or `report` to show plugin, skill, hook event, and MCP server names in a local terminal. It cannot be combined with `--json`. `snapshot save` keeps these names and the plugin file list in a private details file beside the snapshot. A snapshot saved by an earlier version has no details file, so its items keep their hashed aliases. JSON uses full hashed identifiers and excludes raw plugin names and filesystem paths. Snapshot labels are user-supplied. Keep them generic and review output before sharing it.
 
 Read the [JSON envelope schema](../schemas/report-v1.json) for the top-level fields. Exit codes also apply when using `--json`.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Operation completed within its stated scope |
-| 1 | Confirmed comparison change or failed internal check |
+| 1 | Confirmed comparison change |
 | 2 | Invalid arguments or unavailable input, such as a missing snapshot |
-| 3 | Unknown, unsupported, or incomplete evidence |
+| 3 | Unknown or incomplete evidence |
 | 4 | Conflict or safety check stopped the operation |
 
 When a result combines multiple outcomes, precedence is 4, 2, 1, 3, then 0. Read `reasons` and `unknown` for the remaining scope and uncertainty. Settings can show enablement, while session loading and execution remain unverified. An unchanged partial fingerprint covers only the files inspected. [Compatibility and evidence](compatibility.md)
@@ -74,7 +76,7 @@ printf '%s\n' '{"schemaVersion":1,"installations":[{"provider":"omx","executable
 
 Input is a UTF-8 JSON document of up to 512 KiB. Include at least one row and use one row per provider. Each row needs at least one observation. Omit unknown fields. Direct executable versions attach to a single PATH candidate when one can be identified. A missing interruption status stays unknown.
 
-On the same two commands, `--harnessctl-readonly` reads fixed local OMX receipt and interruption records. Combine the options only when their observed receipt and interruption fields are distinct. Both options are incompatible with `--verify`, `--profile`, and `--query-provider`.
+On the same two commands, `--harnessctl-readonly` reads fixed local OMX receipt and interruption records. Combine the options only when their observed receipt and interruption fields are distinct. Both options are incompatible with `--verify`.
 
 `diff` and `report` show installation warnings for each snapshot alongside confirmed changes. Evidence warnings produce exit code 3 on `doctor` and on a successful snapshot save. Invalid evidence produces exit code 2 before saving. [Compatibility and evidence](compatibility.md)
 
@@ -135,24 +137,7 @@ Reused scans still enumerate and check eligible files. Hash reuse depends on mat
 
 ## Gemini and Hermes diagnostics
 
-`doctor` recognizes matching Gemini CLI package metadata and the supported local Hermes Agent project layout. Hermes project versions, local source tags, and supplied executable versions appear as separate evidence. Gemini and Hermes are available for inventory and historical comparison. Managed profiles support Codex, Claude Code, OMX, and OMC. [Support matrix](support-matrix.md)
-
-## Optional managed project profile
-
-`init` previews a provider selection based on the CLI candidates on PATH. Use `--providers` with a comma-separated list to select a subset. `--out` saves a named plan in AgentEnv Check state.
-
-```sh
-bun dist/agentenv-check.js init --project . --out review-01.json
-bun dist/agentenv-check.js apply --project . --plan review-01.json
-bun dist/agentenv-check.js doctor --project . --profile
-bun dist/agentenv-check.js detach --project .
-```
-
-The profile filters the `doctor --profile` view. Default `doctor` and snapshots still cover the full observed inventory. Applying a plan checks its baseline and the selected runtime observations. Reapplying an already satisfied plan with the same observed runtimes reports zero changes. `detach` previews removal until you pass `--apply`.
-
-Plans, receipts, and snapshots live under `$XDG_STATE_HOME/agentenv-check` or `~/.local/state/agentenv-check`. This state and the `agentenv-check` executable are separate from `harnessctl` and existing agent configuration. AgentEnv Check manages only its own profile and records.
-
-To undo a profile change, run `rollback --receipt ID` with the latest receipt and the same project. If a write was interrupted, rerun the original command with the same inputs so the journal can recover it. Profile edits or conflicting state stop automatic recovery. [Installation and recovery](recovery.md)
+`doctor` recognizes matching Gemini CLI package metadata and the supported local Hermes Agent project layout. Hermes project versions, local source tags, and supplied executable versions appear as separate evidence. Gemini and Hermes are available for inventory and historical comparison. [Support matrix](support-matrix.md)
 
 ## Verify a local build
 

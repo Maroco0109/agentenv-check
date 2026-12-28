@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory, Observation } from "../../src/domain/model";
-import { runProbe } from "../../src/probes";
 import type { Snapshot } from "../../src/storage/snapshots";
 
 const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
@@ -12,7 +11,6 @@ const privateValues = ["p7-private-token", "p7-private-user", "p7-private-hook",
 const [token, user, hook, url] = privateValues;
 const evidenceFlag = "--evidence-stdin";
 const managerFlag = "--harnessctl-readonly";
-const probeArgs = ["probe", "--provider", "codex", "--fixture", "self-test", "--snapshot"];
 
 type Installation = NonNullable<Inventory["installations"]>[number];
 
@@ -261,8 +259,7 @@ test("P7 invalid input and incompatible options fail before creating snapshot st
   }
   for (const args of [
     ["doctor", evidenceFlag, evidenceFlag], ["doctor", managerFlag, managerFlag],
-    ["doctor", "--verify", evidenceFlag], ["doctor", "--profile", managerFlag],
-    ["doctor", "--query-provider", "codex", evidenceFlag], ["snapshot", "list", managerFlag],
+    ["doctor", "--verify", evidenceFlag], ["snapshot", "list", managerFlag],
   ]) {
     const { exit, report } = json(args, { input: evidence(omx()) });
     expect(exit).toBe(2);
@@ -359,25 +356,4 @@ test("P7 absent, linked, malformed and unreadable manager sources remain unobser
     inspect();
   }
   expect(existsSync(stateHome)).toBe(false);
-}));
-
-test("P7 probe reports unreproducible evidence without executing the self-test fixture", () => scenario(({ home, project, stateHome, receipt, incomplete, json, snapshot }) => {
-  put(receipt, '{"omx":"0.28.0"}');
-  put(incomplete, "omx\n");
-  for (const [label, flag, input] of [["direct", evidenceFlag, evidence(omx())], ["managed", managerFlag, undefined]] as const) {
-    const saved = json(["snapshot", "save", label, flag], { input });
-    expect(saved.exit).toBe(label === "direct" ? 0 : 3);
-    const result = json([...probeArgs, label]);
-    expect(result.exit).toBe(3);
-    expect(result.report).toMatchObject({ reasons: ["PROBE_TARGET_UNOBSERVED"], data: { eventCount: null } });
-    const { value } = snapshot(label, saved.report.scope.projectId);
-    // Even a test observer returning identical enriched evidence cannot make it a baseline probe target.
-    let fixtureRuns = 0;
-    const injected = runProbe(value, "codex", "self-test", project, {
-      home, stateHome, observe: () => value.inventory,
-      fixture: { definition: "count-p7", run(emit) { fixtureRuns++; emit(); return "finished"; } },
-    });
-    expect(injected.reasons).toEqual(["PROBE_TARGET_UNOBSERVED"]);
-    expect(fixtureRuns).toBe(0);
-  }
 }));

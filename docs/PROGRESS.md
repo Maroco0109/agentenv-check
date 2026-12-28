@@ -2,6 +2,30 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-28 · Fewer commands
+
+Pull request [#4](https://github.com/Maroco0109/agentenv-check/pull/4), branch `refactor/comparison-commands`. No related issue. This is step 2 of the [plan](PLAN.md).
+
+**Changed**
+
+- **`init`, `apply`, `rollback`, `detach`, `probe`, `doctor --profile`, and `doctor --query-provider` are gone.** They now exit with 2 like any unknown command. `doctor`, `snapshot`, `diff`, and `report` remain.
+- **`report` no longer has `data.probes` or probe reasons.** It gives `NO_SESSION_EVIDENCE` as a reason and never exits with 0. Before, it could exit with 0 after a passing self-test on both snapshots.
+- **`plan-v1.json` and `receipt-v1.json` are gone,** and the `doctor` schema no longer describes `providerQuery`.
+
+**Decisions**
+
+- The snapshot format is unchanged. Profile, plan, receipt, lock, and probe files from earlier builds are ignored and left in place. There is no cleanup command.
+- The field parsing for supplied plugin lists moved from `src/providers/query.ts` to `src/providers/vendor-plugins.ts`, its only remaining user.
+- `report` stays separate from `diff`, because the pilot scores its statement about session execution. Whether both commands are needed can be reviewed after the plan's own-use step.
+
+**Known gaps**
+
+- The gaps listed under the next entry still apply.
+
+**Next candidates**
+
+- Step 3 of the plan, running on Node. `Bun.TOML` and the `import.meta.main` check are what remains.
+
 ## 2026-12-28 · Readable comparisons
 
 Pull request [#3](https://github.com/Maroco0109/agentenv-check/pull/3), branch `feat/readable-diff`. No related issue. The [plan](PLAN.md) for an installable release was added in the same change.

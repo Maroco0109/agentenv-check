@@ -48,7 +48,7 @@ bun dist/agentenv-check.js diff before after --project "$project" --local-names
 bun dist/agentenv-check.js report --from before --to after --project "$project" --json
 ```
 
-`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report` also includes any recorded checks for those snapshots. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
+`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report` shows the same changes and also counts unverified session execution as missing evidence, so it exits with 3 when nothing changed. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
 
 ## What the scan covers
 
@@ -64,7 +64,7 @@ A configured hook may never have run. A cached plugin may no longer be installed
 
 ## Privacy and storage
 
-The default `doctor` command reads local metadata. Snapshot and profile commands store their own records under `$XDG_STATE_HOME/agentenv-check` or `~/.local/state/agentenv-check`. AgentEnv Check leaves existing agent configuration in place.
+The default `doctor` command reads local metadata. `snapshot save` stores its records under `$XDG_STATE_HOME/agentenv-check` or `~/.local/state/agentenv-check`. AgentEnv Check leaves existing agent configuration in place.
 
 Each snapshot has a separate details file with the names of plugins, skills, hook events, and MCP servers, and the relative paths and shortened hashes of fingerprinted plugin files. It is readable only by your user account and is used only for `--local-names`. Do not share the state directory.
 
@@ -75,9 +75,9 @@ Reports use hashed identifiers by default. JSON output never includes local name
 | Code | Meaning |
 | --- | --- |
 | `0` | The requested operation completed within its scope |
-| `1` | A change was confirmed or an internal check failed |
+| `1` | A change was confirmed |
 | `2` | Input was invalid or a requested record was unavailable |
-| `3` | Evidence was incomplete or the requested check is unsupported. `diff` ignores the limits it lists as the same in both snapshots |
+| `3` | Evidence was incomplete. `diff` ignores the limits it lists as the same in both snapshots |
 | `4` | A conflict or safety check stopped the operation |
 
 For automation, read both `reasons` and `unknown` in the [JSON report](schemas/report-v1.json). A confirmed change can coexist with missing evidence.

@@ -1,12 +1,12 @@
 # Release decision
 
-**Decision** · AgentEnv Check 0.1.0 is available as an [Apache-2.0](../LICENSE) source preview. The npm package remains private. The preview covers static inventory, project-scoped comparison, managed profile state, and local package checks.
+**Decision** · AgentEnv Check 0.1.0 is available as an [Apache-2.0](../LICENSE) source preview. The npm package remains private. The preview covers static inventory, project-scoped comparison, and local package checks.
 
 | Evidence | Decision |
 | --- | --- |
 | Synthetic adapter, state, and packaging coverage | Use for local evaluation of inventory, comparison, and recovery |
 | Local payload verification and simulated strict installation | Treat package integrity and activation as locally tested. Public provenance remains unverified |
-| Isolated offline query and hook execution on real providers | No qualified Codex or Claude Code combination. Keep these operations gated |
+| Offline query and hook execution on real providers | No qualified Codex or Claude Code combination. The gated commands were removed |
 | Controlled comparison and human trials | The preview classified all three synthetic cases correctly. The controlled version-and-list baseline was inconclusive in all three. Human accuracy, elapsed time, and install friction remain unmeasured |
 
 The [pilot protocol](pilot.md) describes the comparison and the criteria for reconsidering wider distribution. The [support matrix](support-matrix.md) lists qualified preview scope.

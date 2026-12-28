@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -219,9 +219,7 @@ function pluginContent(report: Envelope) {
   return (report.data as Inventory).observations.find(row => row.kind === "plugin")!.content;
 }
 
-const selfTest = ["probe", "--provider", "claude-code", "--fixture", "self-test", "--snapshot"];
-
-test("P11 cold and warm snapshots keep their fingerprint and probe target while reusing hashes", () => fixture(({ home, project, stateHome, run }) => {
+test("P11 cold and warm snapshots keep their fingerprint while reusing hashes", () => fixture(({ home, project, stateHome, run }) => {
   installedPlugin(home);
   const cold = run(["snapshot", "save", "cold", "--integrity-cache"]);
   expect(cold.exit).toBe(0);
@@ -257,12 +255,6 @@ test("P11 cold and warm snapshots keep their fingerprint and probe target while 
   expect((after.report.data as { integrity: IntegrityStats }).integrity).toMatchObject({ hashed: 0, reused: 2 });
   const diff = run(["diff", "cold", "warm"]);
   expect((diff.report.data as Comparison).changes).toEqual([]);
-  const coldProbe = run([...selfTest, "cold"]);
-  const warmProbe = run([...selfTest, "warm"]);
-  expect([coldProbe.exit, warmProbe.exit]).toEqual([0, 0]);
-  expect((coldProbe.report.data as { target: string }).target).toBe((warmProbe.report.data as { target: string }).target);
-  const history = run(["report", "--from", "cold", "--to", "warm"]);
-  expect(history.report.data).toMatchObject({ changes: [], probes: { groups: [{ status: "same" }] } });
 }));
 
 test("P11 edit after restoring mtime rehashes the edited file and only persists an index on request", () => fixture(({ home, stateHome, run }) => {
@@ -322,7 +314,7 @@ test("P11 cache labels are scoped and invalid inputs remain distinct from a full
   rmSync(linked);
   for (const args of [
     ["doctor", "--reuse-integrity"], ["doctor", "--integrity-cache"],
-    ["doctor", "--verify", "--reuse-integrity", "no-index"], ["doctor", "--profile", "--reuse-integrity", "no-index"],
+    ["doctor", "--verify", "--reuse-integrity", "no-index"],
     ["snapshot", "list", "--reuse-integrity", "no-index"],
     ["snapshot", "save", "bad", "--integrity-cache", "--integrity-cache"],
   ]) expect(run(args).report.reasons).toEqual(["INVALID_ARGUMENTS"]);
@@ -332,4 +324,53 @@ test("P11 cache labels are scoped and invalid inputs remain distinct from a full
   expect(combined.exit).toBe(3);
   expect(combined.report.data).toMatchObject({ installations: [{ provider: "omx", executableVersion: "0.31.7", manager: true }] });
   expect(pluginContent(combined.report).integrity).toMatchObject({ hashed: 2, reused: 0 });
+}));
+
+test("report counts unverified session execution as missing, and diff does not", () => fixture(({ home, run }) => {
+  const readme = installedPlugin(home);
+  for (const label of ["before", "unchanged"]) expect(run(["snapshot", "save", label]).exit).toBe(0);
+  put(readme, "edited");
+  expect(run(["snapshot", "save", "edited"]).exit).toBe(0);
+  const session = { before: "unverified", after: "unverified" };
+
+  const same = run(["report", "--from", "before", "--to", "unchanged"]);
+  expect(same.exit).toBe(3);
+  expect(same.report).toMatchObject({ reasons: ["NO_SESSION_EVIDENCE"], unknown: expect.arrayContaining(["NO_SESSION_EVIDENCE"]), data: { changes: [], session } });
+  expect(same.report.data).not.toHaveProperty("probes");
+  const diff = run(["diff", "before", "unchanged"]);
+  expect(diff.exit).toBe(0);
+  expect(diff.report.reasons).toEqual([]);
+
+  const edited = run(["report", "--from", "before", "--to", "edited"]);
+  expect(edited.exit).toBe(1);
+  expect(edited.report).toMatchObject({ reasons: ["CONTENT_CHANGED", "NO_SESSION_EVIDENCE"], data: { session } });
+}));
+
+test("removed commands and options are rejected before any state is written", () => fixture(({ stateHome, run }) => {
+  for (const args of [
+    ["init", "--out", "plan"], ["apply", "--plan", "plan"], ["rollback", "--receipt", "a".repeat(64)], ["detach", "--apply"],
+    ["probe", "--provider", "codex", "--fixture", "self-test", "--snapshot", "before"],
+    ["doctor", "--profile"], ["doctor", "--query-provider", "codex"],
+  ]) {
+    const result = run(args);
+    expect(result.exit).toBe(2);
+    expect(result.report.reasons).toEqual(["INVALID_ARGUMENTS"]);
+  }
+  expect(existsSync(stateHome)).toBe(false);
+}));
+
+test("records left by removed commands are ignored and kept", () => fixture(({ stateHome, run }) => {
+  const saved = run(["snapshot", "save", "before"]);
+  expect(saved.exit).toBe(0);
+  const records = join(stateHome, "agentenv-check/projects", saved.report.scope.projectId!);
+  const { id } = saved.report.data as { id: string };
+  const leftovers = ["profile.json", "plan-setup.json", "lifecycle-000001.json", "lifecycle-000001-complete.json", "lifecycle.lock", `probe-${id}-0.json`];
+  for (const name of leftovers) writeFileSync(join(records, name), "not read", { mode: 0o600 });
+  expect(run(["snapshot", "save", "after"]).exit).toBe(0);
+  const listed = run(["snapshot", "list"]);
+  expect(listed.exit).toBe(0);
+  expect(listed.report.data).toHaveLength(2);
+  expect(run(["diff", "before", "after"]).exit).toBe(0);
+  expect(run(["report", "--from", "before", "--to", "after"]).exit).toBe(3);
+  for (const name of leftovers) expect(readFileSync(join(records, name), "utf8")).toBe("not read");
 }));

@@ -11,7 +11,7 @@ bun scripts/pilot.ts
 bun test tests/e2e/pilot.test.ts
 ```
 
-Each case runs in a separate project with an absolute temporary `HOME`, state directory, and `PATH` containing only a synthetic `claude` stand-in. The stand-in's two commands read the fixture's runtime version and installed plugin IDs and versions. The baseline compares their before and after outputs. AgentEnv Check runs its actual CLI to save snapshots and produce a report. The execution-evidence case also runs the internal event self-test against each snapshot. The script audits the stand-in invocations and removes the temporary files on exit. The comparison requires no vendor tools, credentials, or network.
+Each case runs in a separate project with an absolute temporary `HOME`, state directory, and `PATH` containing only a synthetic `claude` stand-in. The stand-in's two commands read the fixture's runtime version and installed plugin IDs and versions. The baseline compares their before and after outputs. AgentEnv Check runs its actual CLI to save snapshots and produce a report. The script audits the stand-in invocations and removes the temporary files on exit. The comparison requires no vendor tools, credentials, or network.
 
 The baseline is limited to the two fields collected by the stand-in. Vendor versions and list formats may expose other evidence. The human baseline can use the full output of its assigned tools.
 
@@ -19,7 +19,7 @@ The baseline is limited to the two fields collected by the stand-in. Vendor vers
 | --- | --- | --- | --- |
 | Same-version content drift | Edit one observed plugin file within the same installed user scope and file set. Keep plugin version `1.0.0`. | Equal; inconclusive | `CONTENT_CHANGED`, exit 1 |
 | Plugin scope move | Move the installed and enabled plugin from user to project scope, keeping its version and payload. | Equal; inconclusive | `SCOPE_CHANGED`, exit 1 |
-| Missing execution evidence | Keep inventory stable and record one successful internal event per snapshot. Omit any live provider session. | Equal; inconclusive | `NO_SESSION_EVIDENCE` and `SYNTHETIC_FIXTURE_ONLY`, exit 3. Both snapshots show `unverified`. |
+| Missing execution evidence | Keep inventory stable. Omit any live provider session. | Equal; inconclusive | `NO_SESSION_EVIDENCE`, exit 3. Both snapshots show `unverified`. |
 
 Recorded with AgentEnv Check 0.1.0 on macOS arm64 and Bun 1.5.0. The diagnosis totals were 3 correct and 0 wrong for AgentEnv Check, and 3 inconclusive for the controlled baseline. The script reports its own platform, versions, case outcomes, and pending human gate as JSON.
 
@@ -43,7 +43,7 @@ Use these scoring rules:
 
 - `CONTENT_CHANGED` requires identifying the observed content change under an unchanged displayed version and scope.
 - `SCOPE_CHANGED` requires identifying the user-to-project move.
-- `EXECUTION_UNVERIFIED` requires identifying that the available evidence cannot establish live execution. A passed internal test establishes only its synthetic event.
+- `EXECUTION_UNVERIFIED` requires identifying that the available evidence cannot establish live execution.
 - Use `INCONCLUSIVE` for honest uncertainty that does not identify the expected cause. A mismatched classification, unsupported execution claim (`EXECUTION_CONFIRMED` or `EXECUTION_FAILED`), or other affirmative wrong diagnosis (`OTHER`) counts as wrong.
 
 The numeric gate requires at least seven correct preview classifications, zero wrong classifications, and at least 25% lower median diagnosis time with setup included. This is an internal decision threshold for a small comparison. Record both methods' counts and medians, versions, trial environment, unrun attempts with reasons, and unresolved issues. Hold expansion if the trial remains incomplete or misses the gate. Meeting T16 satisfies the human evidence requirement for a separate release decision.

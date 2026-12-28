@@ -8,7 +8,6 @@ import type { Inventory } from "../../src/domain/model";
 import { createJson, projectDir, readJson } from "../../src/storage/files";
 import { listSnapshots, readSnapshot, saveSnapshot } from "../../src/storage/snapshots";
 import type { Snapshot } from "../../src/storage/snapshots";
-import { runProbe } from "../../src/probes";
 
 const projectId = identity("project");
 const secondId = identity("other-project");
@@ -198,9 +197,8 @@ test("P9 CLI state writes reject overlaps with home and selected project setting
   const baseline = readdirSync(home, { recursive: true }).sort();
   const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
   const commands = [
-    ["snapshot", "save", "blocked"], ["init", "--out", "blocked.json"],
-    ["apply", "--plan", "blocked.json"], ["detach", "--apply"], ["rollback", "--receipt", "a".repeat(64)],
-    ["probe", "--provider", "codex", "--fixture", "self-test", "--snapshot", "blocked"],
+    ["snapshot", "save", "blocked"], ["snapshot", "list"], ["diff", "blocked", "other"],
+    ["report", "--from", "blocked", "--to", "other"],
   ];
   for (const root of [...roots, mcp]) {
     for (const args of commands) {
@@ -240,21 +238,6 @@ test("P9 blocks equal, ancestor and descendant paths through existing or danglin
 
   const safe = join(project, ".agents-backup");
   expect(projectDir(projectId, true, { home, project, stateHome: safe })).toBe(join(safe, "agentenv-check", "projects", projectId));
-}));
-
-test("P9 direct probes check the selected project before executing a fixture", () => fixture((home, stateHome) => {
-  const project = join(home, "project");
-  mkdirSync(project);
-  const scoped = { ...inventory, projectId: projectIdentity(project) };
-  const snapshot = saveSnapshot("existing", scoped, { home, stateHome });
-  let calls = 0;
-  const blocked = join(project, ".agents", "new-state");
-  expect(() => runProbe(snapshot, "codex", "self-test", project, {
-    home, stateHome: blocked, observe: () => scoped,
-    fixture: { definition: "storage-guard-test", run() { calls++; return "finished"; } },
-  })).toThrow("STATE_HOME_OVERLAP");
-  expect(calls).toBe(0);
-  expect(readdirSync(project)).toEqual([]);
 }));
 
 test("P12 preserves four-adapter history and accepts only exact supported adapter sets", () => fixture((home, stateHome) => {

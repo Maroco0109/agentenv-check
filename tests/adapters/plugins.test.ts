@@ -284,7 +284,7 @@ test("P8 reproduces 15 static external versions before attaching 21 vendor insta
   expect(vendor.filter(row => row.pluginEvidence?.vendor?.version !== null)).toHaveLength(15);
   expect(builtinRows).toHaveLength(6);
   expect(builtinRows.every(row => row.version === null && row.pluginEvidence?.vendor?.builtin && row.pluginEvidence.vendor.version === null)).toBe(true);
-  expect(vendor.every(row => row.loaded === null && row.verified === null && !row.reasons.includes("ISOLATED_PROFILE_ONLY"))).toBe(true);
+  expect(vendor.every(row => row.loaded === null && row.verified === null)).toBe(true);
   expect(supplied.observations.filter(row => row.kind === "plugin" && !row.pluginEvidence?.vendor)).toHaveLength(14);
   expect(supplied.observations.some(row => row.version === "9.9.9")).toBe(false);
   expect(existsSync(cli.stateHome)).toBe(false);
@@ -297,8 +297,6 @@ test("P8 reproduces 15 static external versions before attaching 21 vendor insta
   const diff = cli.run<{ changes: unknown[] }>(["diff", "vendor", "without-vendor"]);
   expect(diff.exit).toBe(3);
   expect(diff.report.data.changes).toEqual([]);
-  expect(cli.run(["probe", "--provider", "codex", "--fixture", "self-test", "--snapshot", "vendor"]).report.reasons).toEqual(["PROBE_TARGET_UNOBSERVED"]);
-  for (const provider of ["codex", "claude-code"]) expect(cli.run(["doctor", "--query-provider", provider]).exit).toBe(3);
   expect(existsSync(marker)).toBe(false);
 }));
 

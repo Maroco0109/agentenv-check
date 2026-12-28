@@ -1,5 +1,4 @@
 import { canonicalProject, discover, InvalidProjectError } from "../discovery/inventory";
-import { compareProbes } from "../probes";
 import { compareSnapshots } from "../domain/compare";
 import { interruptedIntegrityReasons, projectIdentity } from "../domain/model";
 import { EvidenceError, readEvidence } from "../providers/evidence";
@@ -116,15 +115,13 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
       }
     }
     const session = command === "report" ? { before: "unverified", after: "unverified" } : null;
-    const probes = session ? compareProbes(before, after, state) : null;
-    if (probes) lines.push(`  ${probes.summary}`, ...probes.reasons.map((reason) => `  ${reason}`));
     if (session) lines.push("  Session execution is unverified for both snapshots.");
     return emit({
       ...base,
-      reasons: probes ? [...new Set([...reasons, ...probes.reasons])].sort() : reasons,
-      unknown: session ? [...new Set([...unknown, "NO_SESSION_EVIDENCE", ...(probes?.result === "unknown" ? probes.reasons : [])])].sort() : unknown,
-      // A report also covers execution evidence, so it counts the limits as missing.
-      result: probes ? mergeResults(mergeResults(result, limits.length ? "unknown" : "success"), probes.result) : result,
+      reasons: session ? [...new Set([...reasons, "NO_SESSION_EVIDENCE"])].sort() : reasons,
+      unknown: session ? [...new Set([...unknown, "NO_SESSION_EVIDENCE"])].sort() : unknown,
+      // A report also covers session execution, which is never observed.
+      result: session ? mergeResults(result, "unknown") : result,
       data: {
         before: summary(before), after: summary(after), changes,
         ...(installationChanges ? { installationChanges } : {}),
@@ -132,7 +129,7 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
         ...(unconfirmedPresence ? { unconfirmedPresence } : {}),
         ...(limits.length ? { limits } : {}),
         ...(warnings ? { installationWarnings: warnings } : {}),
-        ...(session ? { session, probes: probes?.data } : {}),
+        ...(session ? { session } : {}),
       },
     }, json, lines);
   } catch (error) {

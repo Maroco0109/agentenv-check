@@ -5,7 +5,6 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover } from "../../src/discovery/inventory";
 import type { Envelope, Evidence, Inventory } from "../../src/domain/model";
-import { runProbe } from "../../src/probes";
 import { readSnapshot } from "../../src/storage/snapshots";
 
 const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
@@ -15,7 +14,6 @@ const embeddedVersion = "0.180.0-alpha.5.1";
 const codexBundleId = "com.openai.codex";
 const claudeBundleId = "com.anthropic.claudefordesktop";
 const canary = "p10-private-canary";
-const probe = ["probe", "--provider", "codex", "--fixture", "self-test", "--snapshot"];
 
 type Comparison = { changes: { provider: string; kind: string; reasons: string[]; candidateOrder?: { before: string[]; after: string[] } }[] };
 
@@ -114,9 +112,6 @@ test("P10 discovers user apps independently from PATH and preserves app and exec
   expect(run(["doctor"], { evidence: { executables } }).report.data.executables).toEqual(expect.arrayContaining(executables));
   const human = run(["doctor"], { evidence: { executables }, human: true }).output;
   for (const version of [cliVersion, embeddedVersion, "26.1218.51550", "20.3155.1"]) expect(human).toContain(version);
-  const manageEmbedded = run(["init", "--providers", "codex"], { paths: [] });
-  expect(manageEmbedded.exit).toBe(2);
-  expect(manageEmbedded.report.reasons).toEqual(["PROVIDER_UNAVAILABLE"]);
   expect(existsSync(stateHome)).toBe(false);
 }));
 
@@ -170,8 +165,7 @@ test("P10 both PATH aliases to an embedded CLI preserve their IDs and order with
   })]);
 }));
 
-test("P10 app-only additions leave existing lifecycle plans and PATH priority intact", () => fixture(({ app, home, project, run, safe, stateHome }) => {
-  expect(run(["init", "--providers", "codex", "--out", "pre-app"]).exit).toBe(0);
+test("P10 app-only additions leave earlier snapshots and PATH priority intact", () => fixture(({ app, home, project, run, safe, stateHome }) => {
   const saved = run(["snapshot", "save", "pre-app"]);
   const projectId = saved.report.scope.projectId!;
   const file = join(stateHome, "agentenv-check/projects", projectId, "snapshot-pre-app.json");
@@ -183,7 +177,6 @@ test("P10 app-only additions leave existing lifecycle plans and PATH priority in
   const diff = run<Comparison>(["diff", "pre-app", "apps-added"]);
   expect(diff.report.data.changes.every(row => !row.reasons.includes("RUNTIME_PRIORITY_CHANGED"))).toBe(true);
   expect(diff.report.data.changes.every(row => row.kind !== "runtime")).toBe(true);
-  expect(run(["apply", "--plan", "pre-app"]).exit).toBe(0);
   expect(readFileSync(file, "utf8")).toBe(original);
   safe(original);
   expect(readSnapshot("pre-app", projectId, { home, project, stateHome }).inventory.desktopApps ?? []).toEqual([]);
@@ -215,7 +208,7 @@ test("P10 duplicate candidates and mixed direct versions are rejected before wri
   }
 }));
 
-test("P10 candidate version comparisons require both sides and preserve independent package changes", () => fixture(({ home, manifest, project, run, stateHome }) => {
+test("P10 candidate version comparisons require both sides and preserve independent package changes", () => fixture(({ home, manifest, run, stateHome }) => {
   const id = run(["doctor"]).report.data.observations.find(row => row.provider === "codex" && row.kind === "runtime")!.id;
   const existing = { provider: "codex" as const, candidateId: id, version: cliVersion };
   const save = (label: string, evidence?: Evidence) => run(["snapshot", "save", label], { evidence });
@@ -254,17 +247,8 @@ test("P10 candidate version comparisons require both sides and preserve independ
   expect(packageOnly.report.reasons).toContain("VERSION_CHANGED");
   expect(packageOnly.report.unknown).toContain("EXECUTABLE_VERSION_NOT_COMPARABLE");
 
-  const attempted = run([...probe, "observed"]);
-  expect(attempted.exit).toBe(3);
-  expect(attempted.report).toMatchObject({ reasons: ["PROBE_TARGET_UNOBSERVED"], data: { eventCount: null } });
   const snapshot = readSnapshot("observed", baseline.report.scope.projectId!, { home, stateHome });
   expect(snapshot.inventory.executables).toEqual([existing]);
-  let fixtureRuns = 0;
-  expect(runProbe(snapshot, "codex", "self-test", project, {
-    home, stateHome, observe: () => snapshot.inventory,
-    fixture: { definition: "count-desktop", run(emit) { fixtureRuns++; emit(); return "finished"; } },
-  }).reasons).toEqual(["PROBE_TARGET_UNOBSERVED"]);
-  expect(fixtureRuns).toBe(0);
 }));
 
 test("P10 app version changes report their own observation without a runtime version change", () => fixture(({ app, codexApp, plist, run }) => {

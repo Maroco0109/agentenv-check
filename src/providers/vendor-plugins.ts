@@ -1,9 +1,7 @@
 import { isAbsolute } from "node:path";
 import { isEvidenceVersion } from "../domain/model";
-import type { Evidence, Observation } from "../domain/model";
+import type { Evidence, Observation, PluginProvider } from "../domain/model";
 import { object } from "./plugin-files";
-import { providerPluginEntry, providerPluginList } from "./query";
-import type { QueryProvider } from "./query";
 
 export const vendorPluginLimit = 256;
 export const vendorPluginProviders = ["codex", "claude-code"] as const;
@@ -12,6 +10,55 @@ export const pluginIdentifier = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}@[a-zA-Z0-9][a
 
 type VendorEvidence = NonNullable<NonNullable<Observation["pluginEvidence"]>["vendor"]>;
 type VendorList = NonNullable<Evidence["vendorPlugins"]>;
+
+function identifier(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= 256 ? value : null;
+}
+
+function flag(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function pluginScope(value: unknown): Observation["scope"] {
+  switch (value) {
+    case "user":
+    case "project":
+    case "local":
+    case "managed":
+      return value;
+    default:
+      return "unknown";
+  }
+}
+
+function providerPluginList(provider: PluginProvider, payload: unknown): unknown[] | null {
+  const installed = provider === "codex" ? object(payload)?.installed : payload;
+  return Array.isArray(installed) ? installed : null;
+}
+
+function providerPluginEntry(provider: PluginProvider, value: unknown) {
+  const entry = object(value);
+  if (!entry) return null;
+  const codex = provider === "codex";
+  const pluginId = identifier(codex ? entry.pluginId : entry.id);
+  if (pluginId === null) return null;
+  return {
+    pluginId,
+    rawScope: entry.scope,
+    scope: pluginScope(entry.scope),
+    market: codex ? identifier(entry.marketplaceName) ?? "" : "",
+    rawMarket: codex ? entry.marketplaceName : undefined,
+    hasProjectPath: Object.hasOwn(entry, "projectPath"),
+    projectPath: identifier(entry.projectPath),
+    enabled: flag(entry.enabled),
+    rawEnabled: entry.enabled,
+    rawInstalled: entry.installed,
+    rawVersion: entry.version,
+    syncedOnly: entry.syncedOnly === true,
+    reportedIssues: !codex && (Array.isArray(entry.errors) && entry.errors.length > 0
+      || Array.isArray(entry.warnings) && entry.warnings.length > 0),
+  };
+}
 
 export function parseVendorEvidence(value: unknown): VendorList | null {
   const hosts = object(value);
@@ -38,7 +85,7 @@ export interface VendorPluginClaim {
   evidence: VendorEvidence;
 }
 
-export function vendorPluginClaims(provider: QueryProvider, input: unknown, project: string) {
+export function vendorPluginClaims(provider: PluginProvider, input: unknown, project: string) {
   const entries = providerPluginList(provider, input) ?? [];
   const reasons = new Set<string>();
   const claims = new Map<string, VendorPluginClaim>();
@@ -57,7 +104,7 @@ export function vendorPluginClaims(provider: QueryProvider, input: unknown, proj
       reasons.add("VENDOR_PLUGIN_PARTIAL");
       continue;
     }
-    const { rawScope, pluginScope: scope, hasProjectPath, projectPath } = entry;
+    const { rawScope, scope, hasProjectPath, projectPath } = entry;
     if (hasProjectPath) {
       if (projectPath === null || !isAbsolute(projectPath) || projectPath.includes("\0")) {
         reasons.add("VENDOR_PLUGIN_PROJECT_UNOBSERVED");

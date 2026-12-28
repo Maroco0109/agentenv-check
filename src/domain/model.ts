@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 
-export const managedProviderIds = ["claude-code", "codex", "omc", "omx"] as const;
-export const providerIds = [...managedProviderIds, "gemini", "hermes"] as const;
+/** Snapshots saved before Gemini and Hermes were added list only these providers. */
+export const coreProviderIds = ["claude-code", "codex", "omc", "omx"] as const;
+export const providerIds = [...coreProviderIds, "gemini", "hermes"] as const;
 export type ProviderId = (typeof providerIds)[number];
-export type ManagedProvider = (typeof managedProviderIds)[number];
 
-export function isManagedProvider(value: unknown): value is ManagedProvider {
-  return managedProviderIds.some(provider => provider === value);
+export function isCoreProvider(value: unknown): value is (typeof coreProviderIds)[number] {
+  return coreProviderIds.some(provider => provider === value);
 }
 export type Coverage = "complete" | "partial" | "unknown";
 export type PluginProvider = Extract<ProviderId, "codex" | "claude-code">;

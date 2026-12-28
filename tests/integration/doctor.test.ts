@@ -34,12 +34,6 @@ test("T02 doctor reads a clean home without writing to it", () => {
     const incompatible = run(home, [], home, ["--local-names"]);
     expect(incompatible.exit).toBe(2);
     expect(incompatible.report.data).toBeNull();
-    const isolatedQuery = run(home, [], home, ["--query-provider", "codex"]);
-    expect(isolatedQuery.exit).toBe(3);
-    expect(isolatedQuery.report.data).toMatchObject({
-      inventory: { observations: [] },
-      providerQuery: { provider: "codex", observations: [], reasons: ["NO_QUALIFIED_OFFLINE_PROVIDER"] },
-    });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
