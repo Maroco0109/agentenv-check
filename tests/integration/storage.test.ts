@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { digest, identity, maxIntegrityEntries, projectIdentity } from "../../src/domain/model";
 import type { Inventory } from "../../src/domain/model";
 import { createJson, projectDir, readJson } from "../../src/storage/files";
 import { listSnapshots, readSnapshot, saveSnapshot } from "../../src/storage/snapshots";
 import type { Snapshot } from "../../src/storage/snapshots";
+import { cli } from "../cli";
 
 const projectId = identity("project");
 const secondId = identity("other-project");
@@ -195,14 +195,13 @@ test("P9 CLI state writes reject overlaps with home and selected project setting
   files.push(mcp);
   for (const path of files) writeFileSync(path, '{"original":true}');
   const baseline = readdirSync(home, { recursive: true }).sort();
-  const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
   const commands = [
     ["snapshot", "save", "blocked"], ["snapshot", "list"], ["diff", "blocked", "other"],
     ["report", "--from", "blocked", "--to", "other"],
   ];
   for (const root of [...roots, mcp]) {
     for (const args of commands) {
-      const result = Bun.spawnSync([process.execPath, entry, ...args, "--project", projectAlias, "--json"], {
+      const result = Bun.spawnSync([...cli, ...args, "--project", projectAlias, "--json"], {
         cwd: home, env: { HOME: home, PATH: "", XDG_STATE_HOME: join(root, "new-state"), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
         stdout: "pipe", stderr: "pipe", timeout: 5_000,
       });
@@ -261,9 +260,8 @@ test("P12 preserves four-adapter history and accepts only exact supported adapte
   const oldPath = publish("four", four);
   expect(readSnapshot("four", scoped.projectId, storage).inventory).toEqual(scoped);
   const original = readFileSync(oldPath, "utf8");
-  const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
   const run = (...args: string[]) => {
-    const command = Bun.spawnSync([process.execPath, entry, ...args, "--json"], {
+    const command = Bun.spawnSync([...cli, ...args, "--json"], {
       env: { HOME: home, PATH: "", XDG_STATE_HOME: stateHome, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
       cwd: home, stdout: "pipe", stderr: "pipe", timeout: 5_000,
     });

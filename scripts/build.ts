@@ -10,6 +10,9 @@ export const manifestName = "manifest.json";
 const allowedFiles = [executable, manifestName];
 const executableMode = 0o755;
 const jsonMode = 0o644;
+const nodeShebang = /^#!\/usr\/bin\/env node\n/;
+/** Builds from before the move to Node start with Bun. They are only accepted as output to replace. */
+export const earlierShebang = /^#!\/usr\/bin\/env (?:bun|node)\n/;
 
 export function sha256(data: Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
@@ -23,9 +26,8 @@ export function manifest(bundle: Uint8Array) {
   };
 }
 
-export function verifyPayload(bundle: Uint8Array, contents: Uint8Array) {
-  const shebang = "#!/usr/bin/env bun\n";
-  if (Buffer.from(bundle.subarray(0, shebang.length)).toString() !== shebang) {
+export function verifyPayload(bundle: Uint8Array, contents: Uint8Array, shebang = nodeShebang) {
+  if (!shebang.test(Buffer.from(bundle.subarray(0, 64)).toString())) {
     throw new Error("Invalid executable shebang");
   }
   const observed: unknown = JSON.parse(Buffer.from(contents).toString("utf8"));
@@ -57,7 +59,7 @@ export function regularFile(path: string, mode: number): boolean {
   return true;
 }
 
-export function verifyDist(directory: string) {
+export function verifyDist(directory: string, shebang = nodeShebang) {
   if (!lstatSync(directory).isDirectory()) throw new Error("Invalid distribution directory");
   const names = readdirSync(directory);
   if (names.length !== allowedFiles.length || names.some((name) => !allowedFiles.includes(name))) {
@@ -70,12 +72,12 @@ export function verifyDist(directory: string) {
   }
   const bundle = readFileSync(bin);
   const contents = readFileSync(index);
-  verifyPayload(bundle, contents);
+  verifyPayload(bundle, contents, shebang);
   return { bundle, contents };
 }
 
 export function assertDependencyFree(metadata: object) {
-  const dependencyGroups = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies",
+  const dependencyGroups = ["dependencies", "optionalDependencies", "peerDependencies",
     "bundledDependencies", "bundleDependencies", "workspaces", "overrides", "resolutions", "catalog", "catalogs"];
   const fields = metadata as Record<string, unknown>;
   for (const group of dependencyGroups) {
@@ -97,14 +99,14 @@ function build() {
       const stat = lstatSync(join("dist", executable));
       if (!stat.isFile() || stat.nlink !== 1) throw new Error("Unexpected development build file");
     } else {
-      verifyDist("dist");
+      verifyDist("dist", earlierShebang);
     }
   }
   localDirectory("work");
   const staging = mkdtempSync(join("work", ".bundle-"));
   try {
     const path = join(staging, executable);
-    const result = Bun.spawnSync([process.execPath, "build", "./src/cli/main.ts", "--target", "bun", "--outfile", path], {
+    const result = Bun.spawnSync([process.execPath, "build", "./src/cli/main.ts", "--target", "node", "--outfile", path], {
       stdout: "inherit", stderr: "inherit",
     });
     if (result.exitCode !== 0) throw new Error("CLI bundle build failed");
@@ -113,6 +115,8 @@ function build() {
     if ([process.cwd(), homedir()].some(directory => directory !== "/" && bundled.includes(directory))) {
       throw new Error("Bundle contains a local working or home path");
     }
+    // The bundled TOML parser has to be distributed with its license, which its source files carry.
+    if (!bundled.includes("SPDX-License-Identifier: BSD-3-Clause")) throw new Error("Bundle lacks a third-party license");
     const contents = JSON.stringify(manifest(bundled), null, 2) + "\n";
     const index = join(staging, manifestName);
     writeFileSync(index, contents, { mode: jsonMode, flag: "wx" });

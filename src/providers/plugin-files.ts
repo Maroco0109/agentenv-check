@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { parse } from "smol-toml";
 import { digest, identity, maxFingerprintDirectoryEntries, maxFingerprintEntries } from "../domain/model";
 import type { IntegrityEntry, IntegrityStats, Observation } from "../domain/model";
 import type { IntegrityCache } from "./integrity-cache";
@@ -143,10 +144,15 @@ export function object(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
+/** Integers beyond the safe range must not make a whole settings file unreadable. */
+export function parseToml(text: string): unknown {
+  return parse(text, { integersAsBigInt: "asNeeded" });
+}
+
 export function metadata(root: string, name: string, toml = false, observed?: (stamp: string) => void) {
   try {
     const raw = new TextDecoder("utf-8", { fatal: true }).decode(read(root, name, observed));
-    const value: unknown = toml ? Bun.TOML.parse(raw) : JSON.parse(raw);
+    const value: unknown = toml ? parseToml(raw) : JSON.parse(raw);
     const data = object(value);
     return data ? { data } : { error: "unavailable" as const };
   } catch (error) {

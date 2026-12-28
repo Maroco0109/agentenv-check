@@ -15,7 +15,7 @@
   "type": "module",
   "packageManager": "bun@1.5.0",
   "engines": {
-    "bun": ">=1.5.0"
+    "node": ">=22.12.0"
   },
   "bin": {
     "agentenv-check": "./dist/agentenv-check.js"
@@ -31,5 +31,8 @@
     "test": "bun test",
     "typecheck": "bun install --cwd tools/typecheck --frozen-lockfile && bun tools/typecheck/node_modules/typescript/bin/tsc -p .",
     "verify:package": "bun scripts/verify-package.ts"
+  },
+  "devDependencies": {
+    "smol-toml": "1.9.1"
   }
 }

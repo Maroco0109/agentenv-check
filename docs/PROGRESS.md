@@ -2,6 +2,33 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-28 · Run on Node
+
+[PR #5](https://github.com/Maroco0109/agentenv-check/pull/5), branch `feat/run-on-node`. No related issue. This is step 3 of the [plan](PLAN.md).
+
+**Changed**
+
+- **The built CLI runs on Node.js 22.12 or later** and no longer needs Bun. Bun still builds, tests, and packages it.
+- **`smol-toml` replaces `Bun.TOML`.** It is a pinned development dependency that the build puts into the single output file, together with its license. The npm package still installs nothing else. A checkout now needs `bun install` before the build.
+- **The strict installer takes `--node` instead of `--bun`** and expects a Node executable.
+- **Tests can run against the built CLI on Node** with `AGENTENV_CHECK_TEST_NODE`. CI does this with Node.js 22.12.0.
+
+**Decisions**
+
+- `src/cli/main.ts` always runs, because nothing imports it. This replaces the `import.meta.main` check.
+- The minimum is 22.12.0. The release archive holds the `.js` file without a `package.json`. Node 22.0.0 reads that file as CommonJS and fails, and 22.7.0 prints a warning.
+- `parseToml` accepts integers beyond the safe range. `Bun.TOML` rejected them, which made the whole settings file unreadable. `smol-toml` rejects arrays and inline tables nested more than 1,000 levels deep. No other difference was found in the TOML from the tests and about 40 edge cases.
+- The build accepts an earlier Bun build in `dist/` and `work/release/` only as output to replace.
+
+**Known gaps**
+
+- Node.js 24 and 26 were tested by hand. CI covers only 22.12.0. Other operating systems were not tested.
+- The strict installer does not check the Node version. It rejects a Node that cannot load the file, such as 22.0.0, but accepts unsupported versions that can.
+
+**Next candidates**
+
+- Step 4 of the plan, a simpler first run.
+
 ## 2026-12-28 · Fewer commands
 
 Pull request [#4](https://github.com/Maroco0109/agentenv-check/pull/4), branch `refactor/comparison-commands`. No related issue. This is step 2 of the [plan](PLAN.md).

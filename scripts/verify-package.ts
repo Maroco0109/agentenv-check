@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import packageInfo from "../package.json";
-import { executable, localDirectory, manifestName, regularFile, verifyDist, verifyPayload } from "./build";
+import { earlierShebang, executable, localDirectory, manifestName, regularFile, verifyDist, verifyPayload } from "./build";
 
 type ArchiveKind = "npm" | "release";
 
@@ -35,7 +35,7 @@ function run(args: string[]): Buffer {
 }
 
 export function verifyArchive(path: string, kind: ArchiveKind,
-  expected?: ReturnType<typeof verifyDist>) {
+  expected?: ReturnType<typeof verifyDist>, shebang?: RegExp) {
   const prefix = kind === "npm" ? "package/dist/" : "";
   const bin = `${prefix}${executable}`;
   const manifest = `${prefix}${manifestName}`;
@@ -61,7 +61,7 @@ export function verifyArchive(path: string, kind: ArchiveKind,
   const readEntry = (name: string) => run([tarPath, "-xOf", normalizedPath, name]);
   const bundle = readEntry(bin);
   const contents = readEntry(manifest);
-  verifyPayload(bundle, contents);
+  verifyPayload(bundle, contents, shebang);
   if (expected && (!expected.bundle.equals(bundle) || !expected.contents.equals(contents))) {
     throw new Error("Archive payload differs from dist");
   }
@@ -96,7 +96,7 @@ function packageRelease() {
       chmodSync(path, fileMode);
       verifyArchive(path, kind, expected);
       const destination = join("work/release", name);
-      if (regularFile(destination, fileMode)) verifyArchive(destination, kind);
+      if (regularFile(destination, fileMode)) verifyArchive(destination, kind, undefined, earlierShebang);
     }
     for (const { name } of archives) renameSync(join(staging, name), join("work/release", name));
     console.log("Verified npm and release archives against the same local payload.");

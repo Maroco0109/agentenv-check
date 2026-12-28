@@ -2,12 +2,11 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory } from "../../src/domain/model";
 import { discoverExtensions } from "../../src/providers/extensions";
 import { readSnapshot, saveSnapshot } from "../../src/storage/snapshots";
+import { cli } from "../cli";
 
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
 const secret = "extension-private-canary";
 const events = [
   "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest",
@@ -39,7 +38,7 @@ function fixture(run: (paths: {
         return full;
       },
       cli(args, json = true) {
-        const result = Bun.spawnSync([process.execPath, entry, ...args, "--project", project, ...(json ? ["--json"] : [])], {
+        const result = Bun.spawnSync([...cli, ...args, "--project", project, ...(json ? ["--json"] : [])], {
           cwd: project, env: { HOME: home, XDG_STATE_HOME: state, PATH: "", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
           stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 5000,
         });

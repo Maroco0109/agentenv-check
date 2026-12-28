@@ -2,11 +2,9 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Envelope, IntegrityStats, Inventory, Observation } from "../../src/domain/model";
 import type { Snapshot } from "../../src/storage/snapshots";
-
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+import { cli } from "../cli";
 
 interface Comparison {
   before: { id: string; label: string };
@@ -32,7 +30,7 @@ function fixture(testCase: (paths: {
     testCase({
       home, project, other, stateHome: env.XDG_STATE_HOME,
       run(args, projectPath = project, { input, human = false } = {}) {
-        const result = Bun.spawnSync([process.execPath, entry, ...args, "--project", projectPath, ...(human ? [] : ["--json"])], {
+        const result = Bun.spawnSync([...cli, ...args, "--project", projectPath, ...(human ? [] : ["--json"])], {
           env, cwd: projectPath, stdout: "pipe", stderr: "pipe", timeout: 5_000,
           stdin: input === undefined ? "ignore" : Buffer.from(input),
         });

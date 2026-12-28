@@ -8,6 +8,7 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { version } from "../../package.json";
 import { verifyInstallation } from "../../src/release/verify-install";
+import { node } from "../cli";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -20,15 +21,19 @@ test("T01/T12/T14 follows a local Bun installation through verification and remo
     const privateBin = join(home, "private-bin");
     const installBin = join(home, "public-bin");
     const helperBin = join(home, "tools");
+    const nodeBin = join(home, "node");
     const global = join(home, "bun-install");
-    for (const path of [repo, project, privateBin, installBin, helperBin, global, join(home, ".codex")]) {
+    for (const path of [repo, project, privateBin, installBin, helperBin, nodeBin, global, join(home, ".codex")]) {
       mkdirSync(path, { recursive: true });
     }
     symlinkSync(process.execPath, join(helperBin, "bun"));
+    symlinkSync(node, join(nodeBin, "node"));
     for (const source of ["src", "scripts", "schemas", "package.json", "README.md", "LICENSE", "NOTICE", "bun.lock"]) {
       if (existsSync(join(repository, source))) cpSync(join(repository, source), join(repo, source), { recursive: true });
     }
-    const path = [installBin, privateBin, helperBin].join(delimiter);
+    cpSync(join(repository, "node_modules/smol-toml"), join(repo, "node_modules/smol-toml"), { recursive: true });
+    // The installed CLI has to run without Bun on PATH.
+    const path = [installBin, privateBin, nodeBin].join(delimiter);
     const env = {
       HOME: home,
       PATH: path,

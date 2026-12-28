@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { fileURLToPath } from "node:url";
 import { version } from "../../package.json";
 import type { Observation } from "../domain/model";
@@ -12,7 +12,7 @@ import { evidenceFlags, parseArgs } from "./args";
 import { history, loadIntegrityIndex } from "./history";
 import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegrity, inventoryResult, printable, summarizeIntegrity } from "./output";
 
-export const help = `Usage: agentenv-check [--help | --version]
+const help = `Usage: agentenv-check [--help | --version]
        agentenv-check doctor [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--project DIR] [--local-names | --json]
        agentenv-check doctor --verify [--json]
        agentenv-check snapshot save LABEL [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--integrity-cache] [--project DIR] [--json]
@@ -32,8 +32,6 @@ export const help = `Usage: agentenv-check [--help | --version]
   --integrity-cache     Include a bounded plugin file hash index in the new snapshot
   --help                Show this help
   --version             Show the CLI version`;
-
-export { emit } from "./output";
 
 const providerLabels = { codex: "Codex", "claude-code": "Claude Code", omx: "OMX", omc: "OMC", gemini: "Gemini", hermes: "Hermes" };
 
@@ -145,7 +143,7 @@ function doctor(args: readonly string[]): number {
   }
 }
 
-export function main(args: readonly string[]): number {
+function main(args: readonly string[]): number {
   if (args.length === 0 || (args.length === 1 && args[0] === "--help")) {
     console.log(help);
     return 0;
@@ -160,6 +158,4 @@ export function main(args: readonly string[]): number {
   return errorResponse("INVALID_ARGUMENTS", args.includes("--json"));
 }
 
-if (import.meta.main) {
-  process.exitCode = main(process.argv.slice(2));
-}
+process.exitCode = main(process.argv.slice(2));

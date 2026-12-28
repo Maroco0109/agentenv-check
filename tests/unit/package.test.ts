@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertDependencyFree, executable, manifest, manifestName, verifyDist, verifyPayload } from "../../scripts/build";
+import { assertDependencyFree, earlierShebang, executable, manifest, manifestName, verifyDist, verifyPayload } from "../../scripts/build";
 import { verifyArchive } from "../../scripts/verify-package";
 
-const testBundle = Buffer.from("#!/usr/bin/env bun\nconsole.log('preview');\n");
+const testBundle = Buffer.from("#!/usr/bin/env node\nconsole.log('preview');\n");
 const testManifest = Buffer.from(JSON.stringify(manifest(testBundle)));
 
 function fixture(run: (directory: string) => void) {
@@ -31,9 +31,10 @@ function pack(directory: string, archive: string, names: string[]) {
   expect(exitCode).toBe(0);
 }
 
-test("T12 package needs no dependency lock while all dependency groups are empty", () => {
+test("T12 the published package installs nothing else, while bundled development packages are allowed", () => {
   expect(() => assertDependencyFree({ dependencies: {}, peerDependencies: {}, bundleDependencies: [] })).not.toThrow();
-  for (const group of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "overrides"]) {
+  expect(() => assertDependencyFree({ devDependencies: { demo: "1.0.0" } })).not.toThrow();
+  for (const group of ["dependencies", "optionalDependencies", "peerDependencies", "overrides"]) {
     expect(() => assertDependencyFree({ [group]: { demo: "1.0.0" } })).toThrow(group);
   }
   expect(() => assertDependencyFree({ bundledDependencies: ["demo"] })).toThrow("bundledDependencies");
@@ -43,6 +44,14 @@ test("T12–15 manifest binds executable bytes, size, mode and version", () => {
   expect(() => verifyPayload(testBundle, testManifest)).not.toThrow();
   expect(() => verifyPayload(Buffer.concat([testBundle, Buffer.from(" ")]), testManifest)).toThrow();
   expect(() => verifyPayload(testBundle, Buffer.from(testManifest.toString().replace('"mode":493', '"mode":420')))).toThrow();
+});
+
+test("T12 an earlier Bun build can be replaced but is not a valid new build", () => {
+  const bundle = Buffer.from("#!/usr/bin/env bun\nconsole.log('preview');\n");
+  const contents = Buffer.from(JSON.stringify(manifest(bundle)));
+  expect(() => verifyPayload(bundle, contents)).toThrow("shebang");
+  expect(() => verifyPayload(bundle, contents, earlierShebang)).not.toThrow();
+  expect(() => verifyPayload(Buffer.concat([bundle, Buffer.from(" ")]), contents, earlierShebang)).toThrow("manifest");
 });
 
 test("T13 dist verification rejects extra files and non-executable payloads", () => fixture(directory => {

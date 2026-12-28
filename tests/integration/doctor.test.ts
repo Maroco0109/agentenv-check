@@ -2,13 +2,11 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory } from "../../src/domain/model";
-
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+import { cli } from "../cli";
 
 function run(home: string, paths: string[], project = home, extra: string[] = []) {
-  const result = Bun.spawnSync([process.execPath, entry, "doctor", "--project", project, "--json", ...extra], {
+  const result = Bun.spawnSync([...cli, "doctor", "--project", project, "--json", ...extra], {
     env: { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", HOME: home, PATH: paths.join(delimiter) },
     cwd: home,
     stdout: "pipe",
@@ -75,7 +73,7 @@ test("T03 plugin names are visible only by human-output opt-in", () => {
   try {
     mkdirSync(join(home, ".codex"));
     writeFileSync(join(home, ".codex", "config.toml"), '[plugins."private-plugin@private-market"]\nenabled = true\n');
-    const invoke = (extra: string[]) => Bun.spawnSync([process.execPath, entry, "doctor", ...extra], {
+    const invoke = (extra: string[]) => Bun.spawnSync([...cli, "doctor", ...extra], {
       cwd: home,
       env: { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", HOME: home, PATH: "" },
       stdout: "pipe",

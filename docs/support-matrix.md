@@ -4,8 +4,8 @@ AgentEnv Check 0.1.0 is a source preview. Static adapter evidence comes from syn
 
 | Environment | Static preview | Verification scope |
 | --- | --- | --- |
-| macOS on Apple Silicon, Bun 1.5.0 | Inventory, snapshots, comparison, and local package verification | Local build and synthetic tests |
-| Linux, Windows, Intel Macs, other Bun versions | Compatibility unqualified | Preview packaging assumes macOS tooling |
+| macOS on Apple Silicon, Node.js 22.12 or later | Inventory, snapshots, comparison, and local package verification | Local build and synthetic tests on Node.js 22.12.0, 24, and 26 |
+| Linux, Windows, Intel Macs, earlier Node.js versions | Compatibility unqualified | Preview packaging assumes macOS tooling |
 
 | Target | Observable evidence | Limits |
 | --- | --- | --- |

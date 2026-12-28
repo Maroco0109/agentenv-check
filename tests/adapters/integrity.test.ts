@@ -2,21 +2,19 @@ import { expect, test } from "bun:test";
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { discover } from "../../src/discovery/inventory";
 import { compareSnapshots } from "../../src/domain/compare";
 import { identity, maxFingerprintDirectoryEntries, maxFingerprintEntries, maxIntegrityEntries } from "../../src/domain/model";
 import { createIntegrityCache } from "../../src/providers/integrity-cache";
 import { fingerprint, metadata } from "../../src/providers/plugin-files";
 import { readSnapshot, saveSnapshot } from "../../src/storage/snapshots";
+import { cli } from "../cli";
 
 const payload = ".codex/plugins/cache/market/example/local";
 const manifest = ".codex-plugin/plugin.json";
 const canary = "integrity-private-canary";
 const pluginId = identity("fixture-plugin");
 const nested = (depth: number) => Array.from({ length: depth }, (_, level) => `d${level}`).join("/");
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
-
 function fixture(run: (root: string, put: (path: string, data?: string | Uint8Array) => string) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "agentenv-integrity-")));
   try {
@@ -41,7 +39,7 @@ test("P11 doctor and snapshot save return unknown for an interrupted otherwise c
     version: 2, plugins: { "example@market": [{ scope: "user", version: "1.0.0", installPath: cache }] },
   }));
   function run(args: string[]) {
-    const output = Bun.spawnSync([process.execPath, entry, ...args, "--project", project, "--json"], {
+    const output = Bun.spawnSync([...cli, ...args, "--project", project, "--json"], {
       env: { HOME: home, PATH: "", XDG_STATE_HOME: join(home, "state") },
     });
     expect(output.stderr.toString()).toBe("");

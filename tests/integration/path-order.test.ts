@@ -2,10 +2,8 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Envelope } from "../../src/domain/model";
-
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+import { cli } from "../cli";
 
 test("diff and report show PATH priority changes without running a candidate", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "agentenv-path-order-")));
@@ -21,7 +19,7 @@ test("diff and report show PATH priority changes without running a candidate", (
       writeFileSync(join(dir, "codex"), `#!/bin/sh\n: > "${marker}"\n`, { mode: 0o700 });
     }
     const run = (paths: string[], ...args: string[]) => {
-      const result = Bun.spawnSync([process.execPath, entry, ...args, "--project", project, "--json"], {
+      const result = Bun.spawnSync([...cli, ...args, "--project", project, "--json"], {
         cwd: project,
         env: {
           HOME: home, XDG_STATE_HOME: stateHome, PATH: paths.join(delimiter),
