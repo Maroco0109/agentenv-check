@@ -104,7 +104,7 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
 
     const before = readSnapshot(labels[0], scope.projectId, state);
     const after = readSnapshot(labels[1], scope.projectId, state);
-    const { changes, installationChanges, desktopChanges, unknown, reasons, result } = compareSnapshots(before, after);
+    const { changes, installationChanges, desktopChanges, unconfirmedPresence, unknown, reasons, result } = compareSnapshots(before, after);
     const lines = [`Snapshot comparison · ${before.label} → ${after.label}`];
     for (const item of changes) {
       const step = `${item.before?.version ?? "unknown"} → ${item.after?.version ?? "unknown"}`;
@@ -122,7 +122,12 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
       const name = item.provider === "codex" ? "ChatGPT" : "Claude";
       lines.push(`  ${name} Desktop · ${item.location} · app version ${item.before.version} → ${item.after.version}  ${item.reasons.join(", ")}`);
     }
-    if (changes.length === 0 && !installationChanges?.length && !desktopChanges?.length) lines.push("  No comparable changes found.");
+    if (changes.length === 0 && !installationChanges?.length && !desktopChanges?.length) {
+      lines.push(unknown.length ? "  No confirmed changes. Some evidence could not be compared." : "  No comparable changes found.");
+    }
+    for (const item of unconfirmedPresence ?? []) {
+      lines.push(`  ${item.provider} ${item.kind} [${item.id.slice(0, 10)}]  observed only in ${item.observedIn === "before" ? before.label : after.label} · unconfirmed`);
+    }
     const warnings = before.inventory.installations || after.inventory.installations
       ? { before: installationWarnings(before), after: installationWarnings(after) } : undefined;
     if (warnings) {
@@ -147,6 +152,7 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
         before: summary(before), after: summary(after), changes,
         ...(installationChanges ? { installationChanges } : {}),
         ...(desktopChanges ? { desktopChanges } : {}),
+        ...(unconfirmedPresence ? { unconfirmedPresence } : {}),
         ...(warnings ? { installationWarnings: warnings } : {}),
         ...(session ? { session, probes: probes?.data } : {}),
       },

@@ -29,6 +29,14 @@ export interface Change {
   executable?: { before: ExecutableEvidence; after: ExecutableEvidence };
 }
 
+/** An observation seen on one side only, where the other side could not rule it out. */
+export interface UnconfirmedPresence {
+  provider: ProviderId;
+  kind: Observation["kind"];
+  id: string;
+  observedIn: "before" | "after";
+}
+
 interface Comparison {
   result: Result;
   reasons: string[];
@@ -36,6 +44,7 @@ interface Comparison {
   changes: Change[];
   installationChanges?: InstallationChange[];
   desktopChanges?: DesktopChange[];
+  unconfirmedPresence?: UnconfirmedPresence[];
 }
 
 function compareDesktop(before: Snapshot, after: Snapshot, unknown: Set<string>): DesktopChange[] {
@@ -304,6 +313,27 @@ function pluginScopeObservable(snapshot: Snapshot, item: Observation): boolean {
   return true;
 }
 
+function pathObservable(snapshot: Snapshot): boolean {
+  return !snapshot.inventory.reasons.some(reason => reason === "PATH_CANDIDATE_UNREADABLE" || reason === "PATH_ENTRY_UNOBSERVED");
+}
+
+/** Whether an observation missing from this snapshot was absent, rather than hidden by a scan gap. */
+function absenceObservable(snapshot: Snapshot, item: Observation): boolean {
+  const { coverage, reasons } = snapshot.inventory;
+  if (coverage === "complete") return true;
+  if (item.kind === "runtime") return pathObservable(snapshot);
+  const provider = item.provider;
+  if (item.kind !== "plugin" || (provider !== "codex" && provider !== "claude-code")) return false;
+  const prefix = provider === "codex" ? "CODEX_" : "CLAUDE_";
+  return !reasons.some(reason => {
+    // These entries keep their row or can never match a supported plugin ID.
+    if (reason.endsWith("_PLUGIN_CONFIG_UNKNOWN") || reason.endsWith("UNSUPPORTED_PLUGIN_ID")) return false;
+    return pluginReadGaps[provider].has(reason) || pluginSettingsGaps[provider].has(reason)
+      || sharedPluginSettingsGaps.has(reason)
+      || (reason.startsWith(prefix) && sharedPluginSettingsGaps.has(reason.slice(prefix.length)));
+  });
+}
+
 export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison {
   if (before.inventory.projectId !== after.inventory.projectId) {
     return { result: "invalid", reasons: ["PROJECT_SCOPE_MISMATCH"], unknown: [], changes: [] };
@@ -374,7 +404,20 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
   }
 
   const matched = new Set<Observation>();
+  const unconfirmedPresence: UnconfirmedPresence[] = [];
+
+  function leaveUnconfirmed(item: Observation, observedIn: UnconfirmedPresence["observedIn"], reason: string) {
+    unknown.add(reason);
+    unconfirmedPresence.push({ provider: item.provider, kind: item.kind, id: item.id, observedIn });
+  }
+
+  // The same plugin seen without a scope on either side may only have moved between sources.
+  function scopeUnresolved(item: Observation, counterparts: Observation[] | undefined) {
+    return unresolvedScope.has(item) || item.kind === "plugin" && item.logicalId !== undefined && !!counterparts?.length
+      && (item.scope === "unknown" || counterparts.some(other => other.scope === "unknown"));
+  }
   const added = new Set(additions);
+  const unresolvedScope = new Set<Observation>();
 
   function addReplacement(previous: Observation, current: Observation) {
     matched.add(previous);
@@ -401,6 +444,7 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
       ((localPluginFlag(previous, "installed") === true) !== (localPluginFlag(current, "installed") === true)
         || !pluginScopeObservable(before, previous) || !pluginScopeObservable(after, current))) {
       unknown.add("SCOPE_NOT_COMPARABLE");
+      unresolvedScope.add(previous).add(current);
       continue;
     }
     addReplacement(previous, current);
@@ -409,18 +453,18 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
   const runtimeGroup = (item: Observation) => item.provider;
   const previousRuntimes = groupBy(beforeObservations.filter(isPathRuntime), runtimeGroup);
   const currentRuntimes = groupBy(afterObservations.filter(isPathRuntime), runtimeGroup);
-  const pathObservable = ![before, after].some(snapshot => snapshot.inventory.reasons.includes("PATH_CANDIDATE_UNREADABLE"));
+  const pathsObservable = pathObservable(before) && pathObservable(after);
   for (const previous of removals) {
     if (!isPathRuntime(previous) || matched.has(previous) || incomparableGroups.has(observationGroup(previous))) continue;
     const current = currentRuntimes.get(previous.provider)?.[0];
     if (previousRuntimes.get(previous.provider)?.length !== 1 ||
         currentRuntimes.get(previous.provider)?.length !== 1 || !current ||
         !added.has(current) || matched.has(current)) continue;
-    if (!pathObservable) continue;
+    if (!pathsObservable) continue;
     addReplacement(previous, current);
   }
 
-  if (pathObservable) {
+  if (pathsObservable) {
     for (const [provider, previous] of previousRuntimes) {
       const current = currentRuntimes.get(provider);
       if (incomparableGroups.has(`${provider}/runtime`) || !current?.length) continue;
@@ -459,11 +503,19 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
       unknown.add("VENDOR_PLUGIN_EVIDENCE_NOT_COMPARABLE");
       continue;
     }
-    if (complete && !incomparableGroups.has(observationGroup(item))) {
+    if (incomparableGroups.has(observationGroup(item))) {
+      if (item.verified === true) add(item, null, ["PREVIOUS_VERIFICATION_STALE"]);
+    } else if (scopeUnresolved(item, logicalAfter.get(logicalKey(item)))) {
+      leaveUnconfirmed(item, "before", "SCOPE_NOT_COMPARABLE");
+      if (item.verified === true) add(item, null, ["PREVIOUS_VERIFICATION_STALE"]);
+    } else if (absenceObservable(after, item)) {
       add(item, null, item.verified === true
         ? ["OBSERVATION_REMOVED", "PREVIOUS_VERIFICATION_STALE"]
         : ["OBSERVATION_REMOVED"]);
-    } else if (item.verified === true) add(item, null, ["PREVIOUS_VERIFICATION_STALE"]);
+    } else {
+      leaveUnconfirmed(item, "before", "OBSERVATION_PRESENCE_NOT_COMPARABLE");
+      if (item.verified === true) add(item, null, ["PREVIOUS_VERIFICATION_STALE"]);
+    }
   }
 
   for (const item of additions) {
@@ -476,9 +528,11 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
       unknown.add("VENDOR_PLUGIN_EVIDENCE_NOT_COMPARABLE");
       continue;
     }
-    if (complete && !incomparableGroups.has(observationGroup(item))) {
-      add(null, item, ["OBSERVATION_ADDED"]);
-    }
+    if (incomparableGroups.has(observationGroup(item))) continue;
+    if (scopeUnresolved(item, logicalBefore.get(logicalKey(item)))) {
+      leaveUnconfirmed(item, "after", "SCOPE_NOT_COMPARABLE");
+    } else if (absenceObservable(before, item)) add(null, item, ["OBSERVATION_ADDED"]);
+    else leaveUnconfirmed(item, "after", "OBSERVATION_PRESENCE_NOT_COMPARABLE");
   }
 
   const installationChanges: InstallationChange[] = [];
@@ -547,5 +601,6 @@ export function compareSnapshots(before: Snapshot, after: Snapshot): Comparison 
     changes,
     ...(installationChanges.length > 0 ? { installationChanges } : {}),
     ...(desktopChanges.length > 0 ? { desktopChanges } : {}),
+    ...(unconfirmedPresence.length > 0 ? { unconfirmedPresence } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -407,4 +407,37 @@ test("P8 an indexed Claude declaration conflict is visible without reducing memb
     expect(result.stdout.toString()).toContain("PLUGIN_MANIFEST_VERSION_CONFLICT");
     cli.safe(result.stdout.toString());
   }
+}));
+
+test("a Codex cache folder replaced by a link is never reported as removed", () => fixtures(({ home, project, put }) => {
+  const cache = join(home, ".codex/plugins/cache");
+  for (const name of ["alpha", "beta"]) put(join(cache, `market/${name}/1.0.0/.codex-plugin/plugin.json`), { name, version: "1.0.0" });
+  const state = { home, stateHome: join(home, "state") };
+  const save = (label: string) => saveSnapshot(label, discover(project, { home, path: "" }), state);
+  const before = save("before");
+  for (const [index, folder] of ["market/beta", "market"].entries()) {
+    renameSync(join(cache, folder), join(home, `moved-${index}`));
+    symlinkSync(join(home, `moved-${index}`), join(cache, folder));
+    const after = save(`after-${index}`);
+    expect(after.inventory).toMatchObject({ coverage: "partial", reasons: ["CODEX_CACHE_UNAVAILABLE"] });
+    expect(compareSnapshots(before, after)).toMatchObject({
+      result: "unknown", changes: [], unknown: expect.arrayContaining(["OBSERVATION_PRESENCE_NOT_COMPARABLE"]),
+    });
+  }
+}));
+
+test("a CLI reachable only through a skipped PATH entry is never reported as removed", () => fixtures(({ home, project, put }) => {
+  const bin = join(home, "bin");
+  put(join(bin, "gemini"), "synthetic");
+  chmodSync(join(bin, "gemini"), 0o755);
+  const state = { home, stateHome: join(home, "state") };
+  const save = (label: string, path: string) => saveSnapshot(label, discover(project, { home, path }), state);
+  const before = save("before", bin);
+  expect(before.inventory.observations.map((item) => item.provider)).toEqual(["gemini"]);
+  for (const [index, path] of ["./bin", "/nonexistent:"].entries()) {
+    const after = save(`after-${index}`, path);
+    expect(after.inventory).toMatchObject({ coverage: "partial", reasons: ["PATH_ENTRY_UNOBSERVED"] });
+    expect(compareSnapshots(before, after)).toMatchObject({ result: "unknown", changes: [] });
+  }
+  expect(compareSnapshots(before, save("gone", "/nonexistent")).reasons).toEqual(["OBSERVATION_REMOVED"]);
 }));
