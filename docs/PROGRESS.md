@@ -4,7 +4,7 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-28 · Observation coverage fixes
 
-Branch `fix/observation-coverage`. No issue or pull request yet.
+Pull request [#1](https://github.com/Maroco0109/agentenv-check/pull/1), branch `fix/observation-coverage`. No related issue.
 
 **Changed**
 
