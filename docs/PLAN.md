@@ -21,7 +21,7 @@ The first public release is ready when:
 | `src/domain` | Compare two snapshots |
 | `src/storage` | Private local records: snapshots, and details for local names |
 | `src/cli` | Commands and output |
-| `src/lifecycle`, `src/probes`, `src/providers/query.ts` | Managed profile, self-test, and gated provider queries. Not needed for a comparison |
+| `src/release` | Check the running file against its build manifest |
 
 Data flows from discovery to a snapshot, and from two snapshots to a comparison.
 
@@ -31,19 +31,19 @@ These were measured on 2026-12-28 with Bun 1.5.0 and Node 24.
 
 | Option | What the user needs | Finding |
 | --- | --- | --- |
-| **npm package that runs on Node** (recommended) | Node, which npm users already have | The bundle is about 200 KB. With `Bun.TOML` (two places) and `bun:ffi` (`src/lifecycle/lock.ts`) stubbed out, the current build prints its version on Node 24. A build with `--target node` also fails on the `import.meta.main` check in `src/cli/main.ts`. Older Node versions were not tested |
+| **npm package that runs on Node** (recommended) | Node, which npm users already have | The bundle is about 200 KB. With `Bun.TOML` (two places) and `bun:ffi` stubbed out, that build printed its version on Node 24. The only use of `bun:ffi` was removed in step 2. A build with `--target node` also fails on the `import.meta.main` check in `src/cli/main.ts`. Older Node versions were not tested |
 | npm package that runs on Bun | Node and Bun | Works today. The extra runtime is the main obstacle for new users |
 | Standalone executable | Nothing | 140 MB per platform, and macOS signing and notarization would be needed |
 | Homebrew tap | Homebrew | Useful later as a second channel on top of the npm package |
 
-## Decisions needed
+## Decisions
 
-| | Question | Recommendation |
+| | Question | Decision or recommendation |
 | --- | --- | --- |
-| D1 | Should the first release include `init`, `apply`, `rollback`, `detach`, `probe`, and `doctor --query-provider`? | Leave them out. They do not serve the comparison, the profile commands are the only users of the lock that needs Bun, and together they make the first `--help` harder to read |
-| D2 | Should `scripts/strict_install.py` stay? | Retire it once npm provenance is available. It is a second installation path to maintain, and it needs Python and the GitHub CLI |
-| D3 | Must the three-person pilot come first? [release-decision.md](release-decision.md) currently requires it | Replace the gate with two weeks of the maintainer's own use and a `0.x` release that asks for feedback. Update that document when this is decided |
-| D4 | Which package name and owner? | `agentenv-check`. The registry returned 404 for it on 2026-12-28, which does not reserve it |
+| D1 | Should the first release include `init`, `apply`, `rollback`, `detach`, `probe`, and `doctor --query-provider`? | **Decided on 2026-12-28** · Removed, together with `doctor --profile`. They did not serve the comparison, the profile commands were the only users of the lock that needed Bun, and together they made the first `--help` harder to read |
+| D2 | Open · Should `scripts/strict_install.py` stay? | Retire it once npm provenance is available. It is a second installation path to maintain, and it needs Python and the GitHub CLI |
+| D3 | Open · Must the three-person pilot come first? [release-decision.md](release-decision.md) currently requires it | Replace the gate with two weeks of the maintainer's own use and a `0.x` release that asks for feedback. Update that document when this is decided |
+| D4 | Open · Which package name and owner? | `agentenv-check`. The registry returned 404 for it on 2026-12-28, which does not reserve it |
 
 ## Features
 
@@ -51,8 +51,8 @@ Issues are created after this plan is accepted. Work from top to bottom.
 
 | # | Feature | Depends on | Done when | Issue |
 | --- | --- | --- | --- | --- |
-| 1 | Readable comparison | · | Names, changed files, and exit code 0 for no change | This change |
-| 2 | Reduce the command surface | D1 | Help shows only `doctor`, `snapshot`, `diff`, and `report`. Existing snapshots stay readable | · |
+| 1 | Readable comparison | · | Names, changed files, and exit code 0 for no change | Done |
+| 2 | Reduce the command surface | D1 | Help shows only `doctor`, `snapshot`, `diff`, and `report`. Existing snapshots stay readable | Done |
 | 3 | Run on Node | 2 | An entry check that every supported Node version understands replaces `import.meta.main`. A bundled TOML parser replaces `Bun.TOML` and gives the same results on the existing fixtures. The built CLI passes the CLI tests on the oldest supported Node version. Bun remains a development tool | · |
 | 4 | Simple first run | 1 | A saved snapshot exits with 0, with gaps still listed in the output and in `unknown`. `snapshot save` without a label uses the date and time, and `diff` without labels compares the latest two | · |
 | 5 | Detect edited skills, hooks, and MCP servers | 1 | A standalone `SKILL.md` edit and a changed hook or server definition are reported by name, without storing commands or secrets | · |

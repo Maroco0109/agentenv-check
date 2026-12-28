@@ -207,7 +207,7 @@ test("P12 Hermes resolves only its fixed wrapper or direct launcher and separate
   expect(inspect().version).toBeNull();
 }));
 
-test("P12 diagnostic candidates stay outside lifecycle, provider query and probe support", () => addedRuntimes(({ bin, home }) => {
+test("P12 doctor and snapshots report Gemini and Hermes candidates", () => addedRuntimes(({ bin, home }) => {
   const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
   const run = (args: string[], human = false) => {
     const command = Bun.spawnSync([process.execPath, entry, ...args, ...(human ? [] : ["--json"])], {
@@ -225,12 +225,5 @@ test("P12 diagnostic candidates stay outside lifecycle, provider query and probe
   const human = run(["doctor"], true).text;
   for (const text of ["Gemini", "0.55.1", "Hermes", "1.0.6", "v1.0.8"]) expect(human).toContain(text);
   expect(human.split("\n").find(line => line.includes("Hermes"))).toContain("executable version unobserved");
-  expect(run(["init"]).report.data).toMatchObject({ desired: { providers: ["codex"] } });
   expect(run(["snapshot", "save", "diagnostic"]).exit).toBe(0);
-  for (const provider of ["gemini", "hermes"]) {
-    expect(run(["init", "--providers", provider]).exit).toBe(2);
-    expect(run(["doctor", "--query-provider", provider]).exit).toBe(2);
-    expect(run(["probe", "--provider", provider, "--fixture", "self-test", "--snapshot", "diagnostic"]).exit).toBe(2);
-  }
-  expect(run(["probe", "--provider", "codex", "--fixture", "self-test", "--snapshot", "diagnostic"]).exit).toBe(0);
 }));

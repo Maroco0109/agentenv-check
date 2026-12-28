@@ -87,11 +87,11 @@ test("T01/T12/T14 follows a local Bun installation through verification and remo
 
     assertExit(run(install));
     expect(realpathSync(launcher)).toBe(installed);
-    assertExit(run([launcher, "init", "--out", "empty.json", "--json"]));
-    assertExit(run([launcher, "apply", "--plan", "empty.json", "--json"]));
-    const repeat = run([launcher, "apply", "--plan", "empty.json", "--json"]);
-    assertExit(repeat);
-    expect(JSON.parse(repeat.stdout.toString()).data).toEqual({ changed: false });
+    // The preserved settings are not valid configuration, so the scan reports a gap.
+    for (const label of ["before", "after"]) assertExit(run([launcher, "snapshot", "save", label, "--json"]), 3);
+    const compared = run([launcher, "diff", "before", "after", "--json"]);
+    assertExit(compared, 3);
+    expect(JSON.parse(compared.stdout.toString()).data).toMatchObject({ before: { label: "before" }, after: { label: "after" }, changes: [] });
 
     const duplicate = join(privateBin, "agentenv-check");
     symlinkSync(installed, duplicate);

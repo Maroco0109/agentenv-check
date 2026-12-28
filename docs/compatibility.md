@@ -36,7 +36,7 @@ The scan bounds `~/.claude.json` to 8 MiB and other settings documents to 256 Ki
 
 The macOS scan recognizes `ChatGPT.app` and `Claude.app` in the selected home's `Applications` directory by exact bundle IDs. It also checks `/Applications` when the selected home matches the macOS account home. The scan accepts bounded UTF-8 XML property lists, including Apple's standard declaration, without loading external definitions. Binary property lists, links, and unrecognized bundles leave the observation unresolved.
 
-The adapter checks the fixed bundled Codex executable path in ChatGPT and preserves matching PATH aliases in their existing order. App-only candidates stay outside PATH priority and profile management. The Claude Desktop bundle version leaves the Claude Code CLI version unobserved by the app adapter.
+The adapter checks the fixed bundled Codex executable path in ChatGPT and preserves matching PATH aliases in their existing order. App-only candidates stay outside PATH priority. The Claude Desktop bundle version leaves the Claude Code CLI version unobserved by the app adapter.
 
 `doctor` and `snapshot save LABEL` accept candidate-bound executable versions in the `executables` section of `--evidence-stdin`. A candidate ID must match the current observation and its provider. Reports retain supplied executable observations independently from bundle and package metadata. App version changes appear in `data.desktopChanges`.
 
@@ -46,7 +46,7 @@ Use `--reuse-integrity LABEL` with `doctor` or `snapshot save NEW` to read a val
 
 Every scan repeats eligibility and safety checks. Cached hashes apply only when the fingerprint method, plugin identity, relative path hash, device, inode, size, modification time, and change time match. Changed metadata triggers a fresh read. Counts for inspected, hashed, reused, and excluded entries and separate manifest declaration reads describe the current scan. A fingerprint covers up to 4,096 entries, 1,024 entries per directory, 12 nested levels below each component folder, 4 MiB per file, and about 32 MiB in total. A plugin beyond any of these limits has an unknown fingerprint. An index that fills up reports `INTEGRITY_INDEX_LIMIT`, and the files left out are hashed again on the next scan. Reused hashes depend on the file metadata available to the scanner. Partial fingerprints cover only the selected files.
 
-Comparison and self-test targets exclude indexes and scan counts. Old snapshots and attempts remain readable.
+Comparisons exclude indexes and scan counts. Old snapshots remain readable.
 
 ## Gemini and Hermes metadata
 
@@ -60,7 +60,9 @@ Snapshots record the tool version, observation method, and inventory for the pro
 
 Treat installation records, enablement settings, session loading, and execution as separate evidence. An enabled setting makes a claim about configuration. Loading and execution in a real session still need session-specific evidence.
 
-`probe --fixture self-test` exercises AgentEnv Check's own event check against a named snapshot. It requires a complete matching inventory before and after the attempt. A snapshot with supplied installation or executable evidence, a supplied plugin list, or opt-in manager observations is outside the self-test scope. `report` compares attempts from the two selected snapshots. Missing, conflicting, and incompatible attempts stay unknown. A passing self-test provides evidence about the test path inside AgentEnv Check. Real agent and plugin execution remain unverified.
+`report` states this for both snapshots with `NO_SESSION_EVIDENCE`.
+
+Earlier 0.1.0 source builds could also save a project profile, plans, receipts, and self-test records. Those files are no longer read or changed. They stay in the project's state directory, and snapshots beside them remain readable.
 
 ## Storage and sharing
 

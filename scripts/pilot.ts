@@ -161,12 +161,6 @@ function runScenario(root: string, task: Task) {
     const baseline = versionList();
     const snapshot = cli(["snapshot", "save", label], [0]);
     if (!record(snapshot.report.data) || snapshot.report.data.label !== label) throw new Error(`${task}: missing snapshot`);
-    if (task === "missing-execution-evidence") {
-      const { report } = cli(["probe", "--provider", "claude-code", "--fixture", "self-test", "--snapshot", label], [0]);
-      if (!report.reasons.includes("SYNTHETIC_FIXTURE_ONLY") || !record(report.data) || report.data.eventCount !== 1) {
-        throw new Error(`${task}: expected one synthetic event for ${label}`);
-      }
-    }
     return baseline;
   }
 

@@ -5,37 +5,33 @@ import type { Observation } from "../domain/model";
 import { canonicalProject, discover, InvalidProjectError } from "../discovery/inventory";
 
 import { interruptedIntegrityReasons, isExtensionKind, projectIdentity } from "../domain/model";
-import { getManagedProfile } from "../lifecycle";
 import { StorageError } from "../storage/files";
 import { verifyInstallation } from "../release/verify-install";
-import { queryStatus } from "../providers/query";
 import { EvidenceError, readEvidence } from "../providers/evidence";
 import { evidenceFlags, parseArgs } from "./args";
 import { history, loadIntegrityIndex } from "./history";
-import { runCommand } from "./commands";
 import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegrity, inventoryResult, printable, summarizeIntegrity } from "./output";
 
 export const help = `Usage: agentenv-check [--help | --version]
-       agentenv-check doctor [--verify] [--project DIR] [--profile | --query-provider codex|claude-code] [--local-names | --json]
        agentenv-check doctor [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--project DIR] [--local-names | --json]
+       agentenv-check doctor --verify [--json]
        agentenv-check snapshot save LABEL [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--integrity-cache] [--project DIR] [--json]
        agentenv-check snapshot list [--project DIR] [--json]
        agentenv-check diff BEFORE AFTER [--project DIR] [--local-names | --json]
        agentenv-check report --from BEFORE --to AFTER [--project DIR] [--local-names | --json]
-       agentenv-check init [--out LABEL.json] [--providers LIST] [--project DIR] [--json]
-       agentenv-check apply --plan LABEL.json [--abort-pending] [--project DIR] [--json]
-       agentenv-check rollback --receipt ID [--project DIR] [--json]
-       agentenv-check detach [--apply] [--project DIR] [--json]
-       agentenv-check probe --provider NAME --fixture hook|self-test --snapshot LABEL [--project DIR] [--json]
 
-  doctor               Inspect installed agents and extensions
+  doctor                Inspect installed agents and extensions
+  snapshot              Save the current state, or list the saved snapshots
+  diff                  Compare two snapshots
+  report                Compare two snapshots, counting unverified session execution as missing
+  --verify              Check the running file against its build manifest
   --local-names         Show names, and changed plugin files in diff and report, in this terminal
   --evidence-stdin      Read up to 512 KiB of JSON installation, executable, or installed-list observations
   --harnessctl-readonly Read fixed local OMX receipt and interruption records
   --reuse-integrity     Reuse a saved plugin file hash index from this project
   --integrity-cache     Include a bounded plugin file hash index in the new snapshot
-  --help               Show this help
-  --version            Show the CLI version`;
+  --help                Show this help
+  --version             Show the CLI version`;
 
 export { emit } from "./output";
 
@@ -76,54 +72,34 @@ function formatObservation(item: Observation, names?: ReadonlyMap<string, string
 function doctor(args: readonly string[]): number {
   const json = args.includes("--json");
   const parsed = parseArgs(args, {
-    flags: ["--json", "--local-names", "--profile", "--verify", ...evidenceFlags],
-    values: ["--project", "--query-provider", "--reuse-integrity"],
+    flags: ["--json", "--local-names", "--verify", ...evidenceFlags],
+    values: ["--project", "--reuse-integrity"],
   });
   if (!parsed) return errorResponse("INVALID_ARGUMENTS", json);
   const project = parsed.values.get("--project");
-  const requested = parsed.values.get("--query-provider");
-  const query = requested === "codex" || requested === "claude-code" ? requested : undefined;
-  if (requested !== undefined && query === undefined) return errorResponse("INVALID_ARGUMENTS", json);
   const localNames = parsed.flags.has("--local-names");
-  const profileOnly = parsed.flags.has("--profile");
   const hasEvidence = evidenceFlags.some((flag) => parsed.flags.has(flag));
   const reuseLabel = parsed.values.get("--reuse-integrity");
-  if ((hasEvidence || reuseLabel !== undefined) && (parsed.flags.has("--verify") || profileOnly || query !== undefined)) {
-    return errorResponse("INVALID_ARGUMENTS", json);
-  }
   if (parsed.flags.has("--verify")) {
-    if (profileOnly || query || localNames) return errorResponse("INVALID_ARGUMENTS", json);
+    if (hasEvidence || reuseLabel !== undefined || localNames) return errorResponse("INVALID_ARGUMENTS", json);
     const verified = verifyInstallation(fileURLToPath(import.meta.url), version, process.env.PATH ?? "");
     return emit({
       schemaVersion: 1, scope: { projectId: null }, result: verified.result,
       reasons: verified.reasons, unknown: ["PROVENANCE_NOT_VERIFIED", "NO_SESSION_EVIDENCE"], data: verified.data,
     }, json, verified.lines);
   }
-  if ((json && localNames) || (profileOnly && query !== undefined)) return errorResponse("INVALID_ARGUMENTS", json);
+  if (json && localNames) return errorResponse("INVALID_ARGUMENTS", json);
   const displayNames = localNames ? new Map<string, string>() : undefined;
 
   try {
     const selectedProject = canonicalProject(project ?? process.cwd());
     const projectId = projectIdentity(selectedProject);
     const state = { project: selectedProject };
-    const profile = profileOnly ? getManagedProfile(projectId, state) : null;
-    if (profileOnly && profile === null) return errorResponse("MANAGED_PROFILE_UNAVAILABLE", json);
-    const observed = discover(selectedProject, {
+    const inventory = discover(selectedProject, {
       displayNames, evidence: readEvidence(parsed.flags), reuseIntegrity: loadIntegrityIndex(reuseLabel, projectId, state),
     });
-    const inventory = profile ? {
-      ...observed,
-      coverage: observed.coverage === "unknown" ? "unknown" as const : "partial" as const,
-      observations: observed.observations.filter((item) => profile.providers.includes(item.provider) && !item.embeddedOnly),
-      desktopApps: undefined,
-      extensionSources: observed.extensionSources?.filter((source) => profile.providers.includes(source.provider)),
-      reasons: [...observed.reasons, "PROFILE_SCOPE_SELECTED"],
-    } : observed;
-    const providerQuery = query === undefined ? null : { ...queryStatus(query), provider: query } as const;
     const unknown = [...new Set(inventory.observations.flatMap((item) => item.reasons))].sort();
-    const lines = [profile
-      ? `Agent environment · managed profile subset (${profile.providers.map((id) => providerLabels[id]).join(", ") || "none"})`
-      : "Agent environment · local inventory"];
+    const lines = ["Agent environment · local inventory"];
     const executableVersions = new Map(inventory.executables?.map((row) => [row.candidateId, row.version]));
     for (const { candidateId, executableVersion } of inventory.installations ?? []) {
       if (candidateId !== undefined && executableVersion !== undefined) executableVersions.set(candidateId, executableVersion);
@@ -146,21 +122,16 @@ function doctor(args: readonly string[]): number {
         ? "  Multiple runtime candidates found. No executable was selected."
         : `  ${reason}`);
     }
-    if (providerQuery) {
-      lines.push("", `Isolated provider query · ${providerLabels[providerQuery.provider]}`);
-      lines.push(...providerQuery.observations.map((item) => formatObservation(item)));
-      lines.push(...providerQuery.reasons.map((reason) => `  ${reason}`));
-    }
     return emit({
       schemaVersion: 1,
-      result: providerQuery?.reasons.length ? "unknown" : inventoryResult(observed),
+      result: inventoryResult(inventory),
       reasons: [...new Set([
         ...inventory.reasons, ...interruptedIntegrityReasons(inventory),
-        ...(inventory.integrityReasons ?? []), ...(providerQuery?.reasons ?? []),
+        ...(inventory.integrityReasons ?? []),
       ])],
       scope: { projectId: inventory.projectId },
       unknown,
-      data: providerQuery ? { inventory, providerQuery } : inventory,
+      data: inventory,
     }, json, lines);
   } catch (error) {
     if (error instanceof EvidenceError) return errorResponse(error.code, json);
@@ -170,7 +141,6 @@ function doctor(args: readonly string[]): number {
       if (error.code === "CONFLICT") return errorResponse("SNAPSHOT_CONFLICT", json, "conflict");
       return errorResponse("SNAPSHOT_UNAVAILABLE", json);
     }
-    if (error instanceof StorageError && error.code === "CONFLICT") return errorResponse("PROFILE_EDITED", json, "conflict");
     return errorResponse("DISCOVERY_FAILED", json, "unknown");
   }
 }
@@ -187,9 +157,6 @@ export function main(args: readonly string[]): number {
   if (args[0] === "doctor") return doctor(args.slice(1));
   const command = args[0];
   if (command === "snapshot" || command === "diff" || command === "report") return history(command, args.slice(1));
-  if (command === "init" || command === "apply" || command === "rollback" || command === "detach" || command === "probe") {
-    return runCommand(command, args.slice(1));
-  }
   return errorResponse("INVALID_ARGUMENTS", args.includes("--json"));
 }
 

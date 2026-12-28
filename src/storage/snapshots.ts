@@ -4,7 +4,7 @@ import { version } from "../../package.json";
 import {
   desktopAppReasons, digest, extensionMethods, extensionSourceDefinitions, extensionSourceKey, extensionSourceReasons,
   installationReasons, integrityIndexReasons, integrityStatReasons, isEvidenceVersion, isExtensionKind,
-  isLocalPluginVersion, isManagedProvider, isPathRuntime, isSourceTag, managedProviderIds, maxExecutableEvidence,
+  isLocalPluginVersion, isCoreProvider, isPathRuntime, isSourceTag, coreProviderIds, maxExecutableEvidence,
   maxFingerprintDirectoryEntries, maxFingerprintEntries, maxIntegrityBytes, maxIntegrityEntries,
   maxUnresolvedSkills,
 } from "../domain/model";
@@ -136,7 +136,7 @@ function validObservation(value: unknown): value is Observation {
     && typeof value.id === "string" && sha256.test(value.id)
     && oneOf(value.provider, providers)
     && oneOf(value.kind, ["runtime", "plugin", "skill", "hook", "mcp"])
-    && (isManagedProvider(value.provider) || value.kind === "runtime")
+    && (isCoreProvider(value.provider) || value.kind === "runtime")
     && oneOf(value.scope, ["user", "project", "local", "managed", "unknown"])
     && nullableText(value.version, safeText) && nullableText(value.source, safeText)
     && nullableText(value.revision, revision)
@@ -333,7 +333,7 @@ export function readSnapshot(label: string, projectId: string, options: StateOpt
   assert(exact(raw, ["schemaVersion", "id", "label", "createdAt", "toolVersion", "adapterVersions", "inventory"])
     && raw.schemaVersion === 1 && raw.label === label && typeof raw.createdAt === "string"
     && Number.isFinite(Date.parse(raw.createdAt)) && typeof raw.toolVersion === "string" && safeText.test(raw.toolVersion)
-    && (exact(raw.adapterVersions, providers) || exact(raw.adapterVersions, [...managedProviderIds]))
+    && (exact(raw.adapterVersions, providers) || exact(raw.adapterVersions, [...coreProviderIds]))
     && Object.values(raw.adapterVersions).every((value) => typeof value === "string" && safeText.test(value))
     && validInventory(raw.inventory, projectId)
     && [...raw.inventory.observations, ...(raw.inventory.installations ?? []), ...(raw.inventory.executables ?? [])]

@@ -4,8 +4,8 @@ AgentEnv Check 0.1.0 is a source preview. Static adapter evidence comes from syn
 
 | Environment | Static preview | Verification scope |
 | --- | --- | --- |
-| macOS on Apple Silicon, Bun 1.5.0 | Inventory, snapshots, comparison, profile lifecycle, and local package verification | Local build and synthetic tests |
-| Linux, Windows, Intel Macs, other Bun versions | Compatibility unqualified | Profile writes require macOS. Preview packaging assumes macOS tooling |
+| macOS on Apple Silicon, Bun 1.5.0 | Inventory, snapshots, comparison, and local package verification | Local build and synthetic tests |
+| Linux, Windows, Intel Macs, other Bun versions | Compatibility unqualified | Preview packaging assumes macOS tooling |
 
 | Target | Observable evidence | Limits |
 | --- | --- | --- |
@@ -21,4 +21,4 @@ AgentEnv Check 0.1.0 is a source preview. Static adapter evidence comes from syn
 | Hermes Agent | `hermes` candidates, the supported project layout, and uniquely matching detached HEAD and loose source tag when available | Project metadata and source tags leave executable versions unobserved. Diagnostic inventory and comparison |
 | Other agent CLIs | Outside the preview | No adapter |
 
-The preview does not start a provider CLI. `doctor --query-provider codex` and `doctor --query-provider claude-code` return `NO_QUALIFIED_OFFLINE_PROVIDER`. The supported provider labels for `probe` are `codex` and `claude-code`. The `hook` fixture is unsupported for both. The `self-test` fixture is an internal synthetic check. [How to interpret evidence](compatibility.md)
+The preview does not start a provider CLI. [How to interpret evidence](compatibility.md)

@@ -218,7 +218,7 @@ function linkedOnlyByPublication(path: string, pre: ReturnType<typeof fstatSync>
   });
 }
 
-export function readText(path: string, options: StateOptions = {}): string {
+function readText(path: string, options: StateOptions = {}): string {
   privateFile(path, options);
   try {
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

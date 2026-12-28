@@ -645,29 +645,6 @@
                   "$ref": "#/$defs/inventory"
                 },
                 {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["inventory", "providerQuery"],
-                  "properties": {
-                    "inventory": {
-                      "$ref": "#/$defs/inventory"
-                    },
-                    "providerQuery": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": ["provider", "reasons", "observations"],
-                      "properties": {
-                        "provider": {"enum": ["codex", "claude-code"]},
-                        "reasons": {"$ref": "#/$defs/reasons"},
-                        "observations": {
-                          "type": "array",
-                          "items": {"$ref": "#/$defs/observation"}
-                        }
-                      }
-                    }
-                  }
-                },
-                {
                   "type": "null"
                 }
               ]

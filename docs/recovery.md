@@ -27,10 +27,6 @@ python3 scripts/strict_install.py uninstall
 
 Rollback checks the previous release against its local verification receipt before activation. It reports an error if that release is missing or edited. If installation was interrupted, rerun the same verified install. Unactivated staging directories and prior verified releases can remain in the private strict install directory. Uninstall removes the active link and retains verified assets and diagnostic history. A link outside the installer's own activation directories is preserved.
 
-For npm-based installation, use the package manager's equivalent commands to reinstall a known exact earlier version or remove the global package. To remove a selected project's AgentEnv Check profile, use `agentenv-check detach --project PATH` to preview and repeat with `--apply` before removing the executable. This command preserves profiles edited after application. The project receipts and snapshots stay in local state, independent of the package.
+For npm-based installation, use the package manager's equivalent commands to reinstall a known exact earlier version or remove the global package. Snapshots stay in local state, independent of the package.
 
 Local packaging and recovery tests use temporary homes and a simulated GitHub verifier. Real release verification depends on a published, attested release.
-
-## Interrupted project apply
-
-Retry `agentenv-check apply --plan LABEL.json --project PATH` after an interruption. If the runtime inventory changed and the original plan can no longer run, use `agentenv-check apply --plan LABEL.json --project PATH --abort-pending`. This records the cancellation only when the same plan is pending and its original profile still matches. The command preserves the profile and prior receipts. If the new profile was already written, retry the original apply to finish its record. For other profile edits, keep the files and resolve the conflicting changes before retrying. After a successful cancellation, create and apply a fresh plan.

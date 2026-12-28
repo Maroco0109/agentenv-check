@@ -45,13 +45,13 @@ test("P6 attributes a move between installed scopes to scope change", () => {
   });
 });
 
-test("P6 preserves missing live execution evidence after successful synthetic probes", () => {
+test("P6 reports missing live execution evidence when nothing changed", () => {
   expect(output.scenarios.find(item => item.task === "missing-execution-evidence")).toMatchObject({
     baseline: { changed: false },
     candidate: {
       diagnosis: "EXECUTION_UNVERIFIED", reportExit: 3, reportResult: "unknown",
       session: { before: "unverified", after: "unverified" },
-      pluginChanges: [], reasons: expect.arrayContaining(["SYNTHETIC_FIXTURE_ONLY", "NO_SESSION_EVIDENCE"]),
+      pluginChanges: [], reasons: expect.arrayContaining(["NO_SESSION_EVIDENCE"]),
     },
   });
 });
