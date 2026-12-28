@@ -8,10 +8,10 @@ A plugin can change without a version bump. In this example, a plugin was disabl
 
 ```text
 Snapshot comparison · before → after
-  codex plugin [ad51bab212]  1.4.0 → 1.4.0  ACTIVATION_CHANGED, CONTENT_CHANGED
-  ACTIVATION_CHANGED
-  CONTENT_CHANGED
-  INVENTORY_INCOMPLETE
+  codex plugin formatter@example [ad51bab212]  1.4.0 → 1.4.0 · enabled → disabled · ACTIVATION_CHANGED, CONTENT_CHANGED
+      ~ skills/format/SKILL.md
+  Outside this comparison, the same in both snapshots
+    INVENTORY_INCOMPLETE · some installation details could not be observed
 ```
 
 AgentEnv Check reports the changes it can confirm and flags gaps in the scan. The default diagnostic runs locally, makes no network requests, and never starts an agent or executes a plugin.
@@ -44,11 +44,11 @@ Update your agent or plugin as usual. Then run the second scan in the same shell
 
 ```sh
 bun dist/agentenv-check.js snapshot save after --project "$project"
-bun dist/agentenv-check.js diff before after --project "$project"
+bun dist/agentenv-check.js diff before after --project "$project" --local-names
 bun dist/agentenv-check.js report --from before --to after --project "$project" --json
 ```
 
-`diff` shows observed changes. `report` also includes any recorded checks for those snapshots. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
+`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report` also includes any recorded checks for those snapshots. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
 
 ## What the scan covers
 
@@ -66,7 +66,9 @@ A configured hook may never have run. A cached plugin may no longer be installed
 
 The default `doctor` command reads local metadata. Snapshot and profile commands store their own records under `$XDG_STATE_HOME/agentenv-check` or `~/.local/state/agentenv-check`. AgentEnv Check leaves existing agent configuration in place.
 
-Reports use hashed identifiers by default. They can still reveal installed versions and correlate observations across runs. Choose generic snapshot labels and review any output before sharing it. Keep local names and raw configuration out of issue reports.
+Each snapshot has a separate details file with the names of plugins, skills, hook events, and MCP servers, and the relative paths and shortened hashes of fingerprinted plugin files. It is readable only by your user account and is used only for `--local-names`. Do not share the state directory.
+
+Reports use hashed identifiers by default. JSON output never includes local names. Reports can still reveal installed versions and correlate observations across runs. Choose generic snapshot labels and review any output before sharing it. Keep local names and raw configuration out of issue reports.
 
 ## Exit codes
 
@@ -75,7 +77,7 @@ Reports use hashed identifiers by default. They can still reveal installed versi
 | `0` | The requested operation completed within its scope |
 | `1` | A change was confirmed or an internal check failed |
 | `2` | Input was invalid or a requested record was unavailable |
-| `3` | Evidence was incomplete or the requested check is unsupported |
+| `3` | Evidence was incomplete or the requested check is unsupported. `diff` ignores the limits it lists as the same in both snapshots |
 | `4` | A conflict or safety check stopped the operation |
 
 For automation, read both `reasons` and `unknown` in the [JSON report](schemas/report-v1.json). A confirmed change can coexist with missing evidence.
@@ -89,7 +91,7 @@ bun test
 bun run verify:package
 ```
 
-The type check downloads a pinned TypeScript compiler into `tools/typecheck`. The installer tests also require Python 3.11 or later. See [Contributing](CONTRIBUTING.md) for fixture guidelines and [release status](docs/release-decision.md) for packaging and verification limits. [Progress](docs/PROGRESS.md) records recent decisions and known gaps. The npm package remains private.
+The type check downloads a pinned TypeScript compiler into `tools/typecheck`. The installer tests also require Python 3.11 or later. See [Contributing](CONTRIBUTING.md) for fixture guidelines and [release status](docs/release-decision.md) for packaging and verification limits. [Progress](docs/PROGRESS.md) records recent decisions and known gaps, and the [plan](docs/PLAN.md) covers the path to an installable release. The npm package remains private.
 
 ## License
 

@@ -11,6 +11,11 @@ export function emit(response: Envelope, json: boolean, lines: readonly string[]
   return exitCodes[response.result];
 }
 
+/** Local names come from configuration files, so control and separator characters are removed. */
+export function printable(name: string, limit = 120): string {
+  return name.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, limit);
+}
+
 export function errorResponse(reason: string, json: boolean, result: Result = "invalid"): number {
   return emit({ schemaVersion: 1, result, reasons: [reason], scope: { projectId: null }, unknown: [], data: null }, json);
 }

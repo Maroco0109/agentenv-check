@@ -121,7 +121,8 @@ function skillNames(root: string, path: string): Names {
   let nestedEntries = 0;
   let nestedSkills = 0;
   function leave(reason: Gap, location: string) {
-    gap ??= reason;
+    // A read failure can be fixed, so it outranks the locations that are never read.
+    gap = reason === "EXTENSION_SOURCE_UNAVAILABLE" ? reason : gap ?? reason;
     if (location) unresolved.push(location);
     else located = false;
   }

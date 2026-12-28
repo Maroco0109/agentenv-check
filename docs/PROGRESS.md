@@ -2,6 +2,36 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-28 · Readable comparisons
+
+Branch `feat/readable-diff`. No related issue. The [plan](PLAN.md) for an installable release was added in the same change.
+
+**Changed**
+
+- **`diff` and `report` accept `--local-names`** and show item names and the changed plugin files. Added and removed items say so instead of showing `unknown → 1.0.0`.
+- **An unchanged environment exits with 0.** Limits that are the same by design in both snapshots are listed separately in `data.limits`. Real gaps still lead to exit code 3.
+- **Cached Codex plugins without a settings entry** have their files compared. Their scope is unknown, so edits to their files were previously reported only as `CONTENT_NOT_COMPARABLE`.
+- **Linked version folders and unsupported folder names** in the Codex plugin cache are reported as gaps.
+
+**Decisions**
+
+- Names and file lists go into `details-<snapshot id>.json`, not into the snapshot. The snapshot format and its digest stay the same, and the names of removed items remain available. JSON output never contains them.
+- A failure to write the details file does not fail the save. The largest file lists are left out first if the file would exceed 2 MiB.
+- A CLI or plugin with neither a fingerprint nor a version is a gap and not a limit, because an update to it would go unnoticed.
+- `report` keeps counting the limits as missing evidence, because it also makes a statement about execution.
+
+**Known gaps**
+
+- An edited standalone skill, hook command, or MCP server command is not detected. `EXTENSION_CONTENT_NOT_OBSERVED` marks this.
+- Changes behind the same linked or unread skill folder are not detected and do not affect the exit code.
+- `doctor` and `snapshot save` still exit with 3 in most real environments, even when the save succeeded.
+- The gap list names the reason but not the affected item.
+- A terminal inside Claude Code can have plugin `bin` folders on PATH that a normal terminal does not. Save both snapshots from the same kind of terminal.
+
+**Next candidates**
+
+The order is in [PLAN.md](PLAN.md).
+
 ## 2026-12-28 · Extension source gaps
 
 Pull request [#2](https://github.com/Maroco0109/agentenv-check/pull/2), branch `fix/extension-source-gaps`. No related issue.

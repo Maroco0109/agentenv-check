@@ -50,9 +50,34 @@ test("T06 changed bytes at the same version and scope invalidate stale evidence"
 
 test("T06 identical partial fingerprints never imply full content equality", () => {
   const comparison = compareSnapshots(snapshot([plugin()]), snapshot([plugin()]));
-  expect(comparison.result).toBe("unknown");
   expect(comparison.changes).toEqual([]);
   expect(comparison.unknown).toEqual(["CONTENT_PARTIALLY_OBSERVED"]);
+  expect(comparison).toMatchObject({ result: "success", limits: ["CONTENT_PARTIALLY_OBSERVED"] });
+});
+
+test("only gaps that are the same by design leave an unchanged comparison successful", () => {
+  const content = (reasons: string[]) => ({ digest: null, coverage: "unknown" as const,
+    integrity: { inspected: 1, manifestReads: 0, hashed: 0, reused: 0, excluded: 0, reasons } });
+  const outcome = (item: Observation, reasons: string[] = []) => {
+    const side = snapshot([item], "partial");
+    side.inventory.reasons = reasons;
+    const { result, unknown, limits } = compareSnapshots(side, side);
+    return [result, unknown.filter(code => !limits.includes(code))];
+  };
+  const runtime = { kind: "runtime" as const, scope: "unknown" as const, content: content([]) };
+  expect(outcome(plugin(), ["MULTIPLE_RUNTIME_CANDIDATES", "EXTENSION_SOURCE_INVALID"])).toEqual(["success", []]);
+  expect(outcome(plugin(), ["CODEX_CACHE_UNAVAILABLE"])).toEqual(["unknown", ["INVENTORY_INCOMPLETE"]]);
+  expect(outcome(plugin({ content: content(["INTEGRITY_NO_ELIGIBLE_FILES"]) }))).toEqual(["success", []]);
+  for (const version of [null, "local", "dev"]) {
+    expect(outcome(plugin({ version, content: content(["INTEGRITY_NO_ELIGIBLE_FILES"]) }))).toEqual(["unknown", ["CONTENT_NOT_COMPARABLE"]]);
+  }
+  expect(outcome(plugin({ content: content(["INTEGRITY_READ_FAILED"]) }))).toEqual(["unknown", ["CONTENT_NOT_COMPARABLE"]]);
+  expect(outcome(plugin(runtime))).toEqual(["success", []]);
+  expect(outcome(plugin({ ...runtime, version: null }))).toEqual(["unknown", ["CONTENT_NOT_COMPARABLE"]]);
+  expect(outcome(plugin({ ...runtime, version: null, embeddedOnly: true }))).toEqual(["success", []]);
+  // An unknown scope is ambiguous unless both sides read the plugin's only cached copy.
+  expect(outcome(plugin({ scope: "unknown" }))).toEqual(["unknown", ["CONTENT_NOT_COMPARABLE"]]);
+  expect(outcome(plugin({ scope: "unknown", reasons: ["CACHE_CONTENT_ONLY"] }))).toEqual(["success", []]);
 });
 
 test("T06 changed coverage or missing fingerprints never imply content change", () => {
@@ -364,7 +389,7 @@ test("P9 compares known membership including complete empty sources despite part
         changes: [{ id: "example-user", kind: source.kind, reasons: [reason] }],
       });
     }
-    expect(compareSnapshots(populated, populated).unknown).toEqual(["INVENTORY_INCOMPLETE"]);
+    expect(compareSnapshots(populated, populated).unknown).toEqual(["EXTENSION_CONTENT_NOT_OBSERVED", "INVENTORY_INCOMPLETE"]);
   }
 });
 

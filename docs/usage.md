@@ -24,12 +24,14 @@ The built CLI performs a static scan in `doctor`. It reads local metadata withou
 
 ### Read the results
 
-A report can show a content change even when the declared version stays the same. Here is an excerpt from a synthetic comparison.
+A report can show a content change even when the declared version stays the same. Here is `diff --local-names` for a synthetic comparison. `~` marks an edited file, `+` an added one, and `-` a removed one. At most 20 files are listed per plugin.
 
 ```text
 Snapshot comparison · before-01 → after-01
-  codex plugin [071e34a334]  1.4.0 → 1.4.0  ACTIVATION_CHANGED, CONTENT_CHANGED
-  Session execution is unverified for both snapshots.
+  codex plugin formatter@example [ad51bab212]  1.4.0 → 1.4.0 · enabled → disabled · ACTIVATION_CHANGED, CONTENT_CHANGED
+      ~ skills/format/SKILL.md
+  Outside this comparison, the same in both snapshots
+    INVENTORY_INCOMPLETE · some installation details could not be observed
 ```
 
 The corresponding `diff --json` includes these fields. `data.changes` holds the matching observations and their reasons.
@@ -39,11 +41,11 @@ The corresponding `diff --json` includes these fields. `data.changes` holds the 
   "schemaVersion": 1,
   "result": "changed",
   "reasons": ["ACTIVATION_CHANGED", "CONTENT_CHANGED"],
-  "unknown": ["CONTENT_NOT_COMPARABLE", "INVENTORY_INCOMPLETE"]
+  "unknown": ["INVENTORY_INCOMPLETE"]
 }
 ```
 
-By default, human output uses short hashed aliases for observations. Use `doctor --local-names` to show observed plugin, skill, hook event, and MCP server names in a local terminal. JSON uses full hashed identifiers and excludes raw plugin names and filesystem paths. Snapshot and plan labels are user-supplied. Keep them generic and review output before sharing it.
+By default, human output uses short hashed aliases for observations. Add `--local-names` to `doctor`, `diff`, or `report` to show plugin, skill, hook event, and MCP server names in a local terminal. It cannot be combined with `--json`. `snapshot save` keeps these names and the plugin file list in a private details file beside the snapshot. A snapshot saved by an earlier version has no details file, so its items keep their hashed aliases. JSON uses full hashed identifiers and excludes raw plugin names and filesystem paths. Snapshot and plan labels are user-supplied. Keep them generic and review output before sharing it.
 
 Read the [JSON envelope schema](../schemas/report-v1.json) for the top-level fields. Exit codes also apply when using `--json`.
 
@@ -56,6 +58,8 @@ Read the [JSON envelope schema](../schemas/report-v1.json) for the top-level fie
 | 4 | Conflict or safety check stopped the operation |
 
 When a result combines multiple outcomes, precedence is 4, 2, 1, 3, then 0. Read `reasons` and `unknown` for the remaining scope and uncertainty. Settings can show enablement, while session loading and execution remain unverified. An unchanged partial fingerprint covers only the files inspected. [Compatibility and evidence](compatibility.md)
+
+`diff` separates two kinds of missing evidence. Limits that this tool has by design, and that are the same in both snapshots, appear under "Outside this comparison" and in `data.limits`. They do not affect the exit code, so a comparison that finds nothing else exits with 0. That result covers only what was compared. For example, it does not cover edits to a standalone skill, a hook command, or an MCP server command. Anything else, such as an unreadable source, appears under "Could not be compared" and leads to exit code 3 when no change is confirmed. `unknown` contains both. `report` also covers execution evidence and counts the limits as missing.
 
 When an item appears in only one snapshot and a scan gap could explain its absence from the other, `diff` lists it as unconfirmed. JSON output holds these items in `data.unconfirmedPresence`. Treat them as items to check rather than confirmed changes.
 

@@ -13,15 +13,15 @@ import { EvidenceError, readEvidence } from "../providers/evidence";
 import { evidenceFlags, parseArgs } from "./args";
 import { history, loadIntegrityIndex } from "./history";
 import { runCommand } from "./commands";
-import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegrity, inventoryResult, summarizeIntegrity } from "./output";
+import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegrity, inventoryResult, printable, summarizeIntegrity } from "./output";
 
 export const help = `Usage: agentenv-check [--help | --version]
        agentenv-check doctor [--verify] [--project DIR] [--profile | --query-provider codex|claude-code] [--local-names | --json]
        agentenv-check doctor [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--project DIR] [--local-names | --json]
        agentenv-check snapshot save LABEL [--evidence-stdin] [--harnessctl-readonly] [--reuse-integrity LABEL] [--integrity-cache] [--project DIR] [--json]
        agentenv-check snapshot list [--project DIR] [--json]
-       agentenv-check diff BEFORE AFTER [--project DIR] [--json]
-       agentenv-check report --from BEFORE --to AFTER [--project DIR] [--json]
+       agentenv-check diff BEFORE AFTER [--project DIR] [--local-names | --json]
+       agentenv-check report --from BEFORE --to AFTER [--project DIR] [--local-names | --json]
        agentenv-check init [--out LABEL.json] [--providers LIST] [--project DIR] [--json]
        agentenv-check apply --plan LABEL.json [--abort-pending] [--project DIR] [--json]
        agentenv-check rollback --receipt ID [--project DIR] [--json]
@@ -29,6 +29,7 @@ export const help = `Usage: agentenv-check [--help | --version]
        agentenv-check probe --provider NAME --fixture hook|self-test --snapshot LABEL [--project DIR] [--json]
 
   doctor               Inspect installed agents and extensions
+  --local-names         Show names, and changed plugin files in diff and report, in this terminal
   --evidence-stdin      Read up to 512 KiB of JSON installation, executable, or installed-list observations
   --harnessctl-readonly Read fixed local OMX receipt and interruption records
   --reuse-integrity     Reuse a saved plugin file hash index from this project
@@ -42,7 +43,7 @@ const providerLabels = { codex: "Codex", "claude-code": "Claude Code", omx: "OMX
 
 function formatObservation(item: Observation, names?: ReadonlyMap<string, string>, executableVersion?: string): string {
   const label = `${providerLabels[item.provider]} ${item.kind} [${item.id.slice(0, 10)}]`;
-  const name = names?.get(item.id)?.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 120);
+  const name = printable(names?.get(item.id) ?? "");
   if (item.kind === "runtime") {
     const origin = item.embeddedOnly ? "Desktop embedded" : "PATH";
     const tag = item.source === "hermes-project" ? ` · source tag ${item.sourceTag ?? "unobserved"}` : "";
