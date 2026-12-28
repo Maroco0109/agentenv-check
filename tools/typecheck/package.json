@@ -1,0 +1,9 @@
+{
+  "name": "agentenv-check-typecheck",
+  "private": true,
+  "description": "Pinned type checker, kept apart so the published package stays dependency-free.",
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "7.0.2"
+  }
+}

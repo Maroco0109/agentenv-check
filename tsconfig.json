@@ -5,6 +5,9 @@
     "moduleResolution": "Bundler",
     "resolveJsonModule": true,
     "strict": true,
+    "skipLibCheck": true,
+    "typeRoots": ["./tools/typecheck/node_modules/@types"],
+    "types": ["bun"],
     "noEmit": true
   },
   "include": ["src", "tests", "scripts"]

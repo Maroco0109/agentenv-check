@@ -1,6 +1,9 @@
 /.omx*
+**/.omc/*
 /work/
 /dist/
-/node_modules/
+node_modules/
 /coverage/
+.venv/
+.env
 .DS_Store

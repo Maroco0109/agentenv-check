@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const python = Bun.which("python3")!;
+// A version manager may put a shell shim on PATH, which cannot serve as the interpreter of a fixture script.
+const python = Bun.spawnSync([Bun.which("python3")!, "-c", "import sys; print(sys.executable)"]).stdout.toString().trim();
 const installer = fileURLToPath(new URL("../../scripts/strict_install.py", import.meta.url));
 const tarFixture = `
 import hashlib, io, json, sys, tarfile
