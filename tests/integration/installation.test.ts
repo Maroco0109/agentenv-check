@@ -2,11 +2,10 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory, Observation } from "../../src/domain/model";
 import type { Snapshot } from "../../src/storage/snapshots";
+import { cli } from "../cli";
 
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
 const privateValues = ["p7-private-token", "p7-private-user", "p7-private-hook", "https://p7.private.invalid/"];
 const [token, user, hook, url] = privateValues;
 const evidenceFlag = "--evidence-stdin";
@@ -76,7 +75,7 @@ function makeFixture(root: string) {
 
   function run(args: string[], options: RunOptions = {}) {
     const result = Bun.spawnSync([
-      process.execPath, entry, ...args, "--project", project, ...(options.human ? [] : ["--json"]),
+      ...cli, ...args, "--project", project, ...(options.human ? [] : ["--json"]),
     ], {
       cwd: project,
       env: {

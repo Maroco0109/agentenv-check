@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { node } from "../cli";
 
 // A version manager may put a shell shim on PATH, which cannot serve as the interpreter of a fixture script.
 const python = Bun.spawnSync([Bun.which("python3")!, "-c", "import sys; print(sys.executable)"]).stdout.toString().trim();
@@ -11,7 +12,7 @@ const installer = fileURLToPath(new URL("../../scripts/strict_install.py", impor
 const tarFixture = `
 import hashlib, io, json, sys, tarfile
 path, version, variant, *bundled = sys.argv[1:]
-payload = ("#!/usr/bin/env bun\\nconsole.log('" + version + "');\\n").encode()
+payload = ("#!/usr/bin/env node\\nconsole.log('" + version + "');\\n").encode()
 if bundled: payload = open(bundled[0], "rb").read()
 manifest = json.dumps({"schemaVersion":1,"version":version,"files":[{
     "path":"agentenv-check.js","mode":493,"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()
@@ -66,11 +67,11 @@ sys.exit(0 if valid and need_repo else 1)
     const sha = createHash("sha256").update(readFileSync(path)).digest("hex");
     return { path, sha, version };
   }
-  function install(asset: ReturnType<typeof archive>, flags: { repo?: string; tag?: string; workflow?: string; bun?: string } = {}) {
+  function install(asset: ReturnType<typeof archive>, flags: { repo?: string; tag?: string; workflow?: string; node?: string } = {}) {
     return Bun.spawnSync([python, installer, "install", asset.path,
       "--repo", flags.repo ?? "example/agentenv-check", "--tag", flags.tag ?? "v" + asset.version,
       "--workflow", flags.workflow ?? ".github/workflows/release.yml",
-      "--gh", gh, "--bun", flags.bun ?? process.execPath], {
+      "--gh", gh, "--node", flags.node ?? node], {
       env: { HOME: home, MOCK_LOG: log, MOCK_TAG: "v" + asset.version, MOCK_SHA: asset.sha },
     });
   }
@@ -79,9 +80,7 @@ sys.exit(0 if valid and need_repo else 1)
   }
   function installedVersion() {
     const cli = join(root, "current", "agentenv-check");
-    return Bun.spawnSync([process.execPath, cli, "--version"], {
-      env: { HOME: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
-    }).stdout.toString().trim();
+    return Bun.spawnSync([node, cli, "--version"], { env: { HOME: home } }).stdout.toString().trim();
   }
   return { home, root, personal, log, archive, install, recover, installedVersion };
 }
@@ -99,12 +98,12 @@ test("T13 requires both release asset identity and the pinned build provenance",
   expect(calls.some((entry) => entry[0] === "attestation" && entry.includes("refs/tags/v0.1.0"))).toBe(true);
 }));
 
-test("T13 rejects verified-looking archives with malformed layout before running Bun", () => fixture((ctx) => {
-  const marker = join(ctx.home, "ran-bun");
-  const bun = join(ctx.home, "fake-bun");
-  writeFileSync(bun, `#!${python}\nopen(${JSON.stringify(marker)}, "w").close()\nprint("0.1.0")\n`, { mode: 0o700 });
+test("T13 rejects verified-looking archives with malformed layout before running Node", () => fixture((ctx) => {
+  const marker = join(ctx.home, "ran-node");
+  const fake = join(ctx.home, "fake-node");
+  writeFileSync(fake, `#!${python}\nopen(${JSON.stringify(marker)}, "w").close()\nprint("0.1.0")\n`, { mode: 0o700 });
   for (const variant of ["missing", "extra", "mode", "link"]) {
-    expect(ctx.install(ctx.archive("0.1.0", variant), { bun }).exitCode).toBe(4);
+    expect(ctx.install(ctx.archive("0.1.0", variant), { node: fake }).exitCode).toBe(4);
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(ctx.root)).toBe(false);
   }
@@ -118,7 +117,7 @@ test("T01/T14 clean upgrade, interrupted readiness, prior version and safe remov
   expect(JSON.parse(ctx.install(first).stdout.toString()).status).toBe("unchanged");
   const interrupted = join(ctx.home, "interrupted");
   writeFileSync(interrupted, `#!${python}\nimport os, signal\nos.kill(os.getppid(), signal.SIGTERM)\n`, { mode: 0o700 });
-  expect(ctx.install(second, { bun: interrupted }).signalCode).toBe("SIGTERM");
+  expect(ctx.install(second, { node: interrupted }).signalCode).toBe("SIGTERM");
   expect(ctx.installedVersion()).toBe("0.1.0");
   expect(ctx.install(second).exitCode).toBe(0);
   expect(ctx.installedVersion()).toBe("0.1.1");
@@ -147,13 +146,13 @@ test("T12/T15 strict install of independently built CLI verifies its installed p
   const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
   const bundle = join(ctx.home, "bundle.js");
   const env = { HOME: ctx.home, PATH: "/usr/bin:/bin", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
-  const build = Bun.spawnSync([process.execPath, "build", "--target=bun", "--outfile=" + bundle, entry], { env });
+  const build = Bun.spawnSync([process.execPath, "build", "--target=node", "--outfile=" + bundle, entry], { env });
   expect(build.exitCode).toBe(0);
   const installed = ctx.install(ctx.archive("0.1.0", "valid", bundle));
   expect(installed.stderr.toString()).toBe("");
   expect(installed.exitCode).toBe(0);
   const cli = join(ctx.root, "current", "agentenv-check");
-  const run = Bun.spawnSync([process.execPath, cli, "doctor", "--verify", "--json"], { env: { ...env, PATH: join(ctx.root, "current") + ":/usr/bin:/bin" }, cwd: ctx.home });
+  const run = Bun.spawnSync([node, cli, "doctor", "--verify", "--json"], { env: { ...env, PATH: join(ctx.root, "current") + ":/usr/bin:/bin" }, cwd: ctx.home });
   expect(run.stderr.toString()).toBe("");
   const report = JSON.parse(run.stdout.toString());
   expect(report.reasons).toContain("LOCAL_MANIFEST_MATCH");

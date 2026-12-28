@@ -2,12 +2,11 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { discover } from "../../src/discovery/inventory";
 import type { Envelope, Evidence, Inventory } from "../../src/domain/model";
 import { readSnapshot } from "../../src/storage/snapshots";
+import { cli } from "../cli";
 
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
 const embeddedPath = "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
 const cliVersion = "0.180.0";
 const embeddedVersion = "0.180.0-alpha.5.1";
@@ -70,7 +69,7 @@ function makeFixture(root: string) {
   function run<T = Inventory>(args: string[], options: { evidence?: object; paths?: string[]; human?: boolean } = {}) {
     const { evidence, paths = [bin], human } = options;
     const result = Bun.spawnSync([
-      process.execPath, entry, ...args, "--project", project,
+      ...cli, ...args, "--project", project,
       ...(human ? [] : ["--json"]), ...(evidence ? ["--evidence-stdin"] : []),
     ], {
       cwd: project, env: { HOME: home, PATH: paths.join(delimiter), XDG_STATE_HOME: stateHome, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },

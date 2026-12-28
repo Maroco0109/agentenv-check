@@ -7,6 +7,7 @@
 From a checkout with Bun installed, run:
 
 ```sh
+bun install
 bun scripts/pilot.ts
 bun test tests/e2e/pilot.test.ts
 ```

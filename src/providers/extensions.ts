@@ -2,7 +2,7 @@ import { basename, dirname, join } from "node:path";
 import { extensionMethods, extensionSourceDefinitions, identity, maxUnresolvedSkills } from "../domain/model";
 import type { ExtensionKind, ExtensionScope, ExtensionSource, Observation } from "../domain/model";
 import { claudeProjectKey } from "./claude-project";
-import { failure, list, LocalReadError, maxDirectoryEntries, object, pathExists, read, regularFileExists, sameProject } from "./plugin-files";
+import { failure, list, LocalReadError, maxDirectoryEntries, object, parseToml, pathExists, read, regularFileExists, sameProject } from "./plugin-files";
 
 const sources = {
   "agents-skills": ".agents/skills",
@@ -46,7 +46,7 @@ function readDocument(root: string, path: string, toml: boolean, limit?: number)
   }
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    const value: unknown = toml ? Bun.TOML.parse(text) : JSON.parse(text);
+    const value: unknown = toml ? parseToml(text) : JSON.parse(text);
     const data = object(value);
     if (data) return { data };
   } catch {

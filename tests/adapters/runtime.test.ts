@@ -2,13 +2,13 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { compareSnapshots } from "../../src/domain/compare";
 import { saveSnapshot } from "../../src/storage/snapshots";
 import type { Snapshot } from "../../src/storage/snapshots";
 import { runtimeMetadata } from "../../src/discovery/runtime-metadata";
 import { discover } from "../../src/discovery/inventory";
 import type { Envelope, Inventory, ProviderId } from "../../src/domain/model";
+import { cli } from "../cli";
 
 test("T03 matches npm metadata by package name and executable for each runtime", () => {
   const home = mkdtempSync(join(tmpdir(), "agentenv-runtime-"));
@@ -80,8 +80,7 @@ test("T06 CLI exits unknown for two snapshots of an unversioned standalone launc
     const bin = join(home, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "codex"), "#!/bin/sh\nexit 55\n", { mode: 0o700 });
-    const entry = new URL("../../src/cli/main.ts", import.meta.url).pathname;
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, entry, ...args, "--json"], {
+    const run = (...args: string[]) => Bun.spawnSync([...cli, ...args, "--json"], {
       cwd: home, env: { HOME: home, PATH: bin }, stdout: "pipe", stderr: "pipe",
     });
     for (const label of ["before", "after"]) {
@@ -208,9 +207,8 @@ test("P12 Hermes resolves only its fixed wrapper or direct launcher and separate
 }));
 
 test("P12 doctor and snapshots report Gemini and Hermes candidates", () => addedRuntimes(({ bin, home }) => {
-  const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
   const run = (args: string[], human = false) => {
-    const command = Bun.spawnSync([process.execPath, entry, ...args, ...(human ? [] : ["--json"])], {
+    const command = Bun.spawnSync([...cli, ...args, ...(human ? [] : ["--json"])], {
       env: { HOME: home, PATH: bin, XDG_STATE_HOME: join(home, "state"), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
       cwd: home, stdout: "pipe", stderr: "pipe", timeout: 5_000,
     });

@@ -18,8 +18,13 @@ jobs:
       - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
         with:
           bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.12.0
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run build
       - run: bun test
+      - name: Test the built CLI on Node.js
+        run: AGENTENV_CHECK_TEST_NODE="$(which node)" bun test tests/adapters tests/integration tests/e2e
       - run: bun run verify:package

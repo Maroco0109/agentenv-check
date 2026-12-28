@@ -18,13 +18,14 @@ AgentEnv Check reports the changes it can confirm and flags gaps in the scan. Th
 
 ## Quick start
 
-**Source preview · v0.1.0** · Tested on macOS with Apple Silicon and [Bun](https://bun.sh/) 1.5.0. The CLI has no package dependencies. Build it directly from the checkout.
+**Source preview · v0.1.0** · Runs on [Node.js](https://nodejs.org/) 22.12 or later and is tested on macOS with Apple Silicon. The built CLI is one file and installs no other packages. Until it is published, building it from the checkout also needs [Bun](https://bun.sh/) 1.5.0.
 
 ```sh
 git clone https://github.com/Maroco0109/agentenv-check.git
 cd agentenv-check
+bun install
 bun run build
-bun dist/agentenv-check.js doctor
+node dist/agentenv-check.js doctor
 ```
 
 The first scan uses the current directory as the project. Pass `--project` to inspect another checkout. Use `--local-names` to see names in your terminal or `--json` for machine-readable output.
@@ -37,15 +38,15 @@ Run these commands from the AgentEnv Check checkout. Set `project` to the direct
 
 ```sh
 project="$PWD"
-bun dist/agentenv-check.js snapshot save before --project "$project"
+node dist/agentenv-check.js snapshot save before --project "$project"
 ```
 
 Update your agent or plugin as usual. Then run the second scan in the same shell.
 
 ```sh
-bun dist/agentenv-check.js snapshot save after --project "$project"
-bun dist/agentenv-check.js diff before after --project "$project" --local-names
-bun dist/agentenv-check.js report --from before --to after --project "$project" --json
+node dist/agentenv-check.js snapshot save after --project "$project"
+node dist/agentenv-check.js diff before after --project "$project" --local-names
+node dist/agentenv-check.js report --from before --to after --project "$project" --json
 ```
 
 `diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report` shows the same changes and also counts unverified session execution as missing evidence, so it exits with 3 when nothing changed. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
@@ -85,6 +86,7 @@ For automation, read both `reasons` and `unknown` in the [JSON report](schemas/r
 ## Development
 
 ```sh
+bun install
 bun run typecheck
 bun run build
 bun test

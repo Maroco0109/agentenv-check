@@ -2,13 +2,11 @@ import { expect, test } from "bun:test";
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { version } from "../../package.json";
-
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+import { cli } from "../cli";
 
 function invoke(home: string, args: string[]) {
-  return Bun.spawnSync([process.execPath, entry, ...args], {
+  return Bun.spawnSync([...cli, ...args], {
     cwd: home,
     env: { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", HOME: home, PATH: join(home, "bin") },
     stdout: "pipe",

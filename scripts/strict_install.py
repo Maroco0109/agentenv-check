@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install an AgentEnv Check release using an independently trusted gh and Bun."""
+"""Install an AgentEnv Check release using an independently trusted gh and Node."""
 import argparse
 from contextlib import contextmanager
 import fcntl
@@ -163,7 +163,7 @@ def validate_payload(payload, manifest_raw, version):
          and type(manifest["schemaVersion"]) is int and manifest["schemaVersion"] == 1
          and manifest["version"] == version and manifest["files"] == expected,
          "Manifest does not match version, bytes or listed permissions")
-    need(payload.startswith(b"#!/usr/bin/env bun\n"), "Unexpected executable format")
+    need(payload.startswith(b"#!/usr/bin/env node\n"), "Unexpected executable format")
 
 
 def write_file(path, data, mode):
@@ -243,7 +243,7 @@ def install(args):
          "Expected a repository, release tag and complete workflow path")
     version = match[1]
     gh = trusted_cli(args.gh)
-    bun = trusted_cli(args.bun)
+    node = trusted_cli(args.node)
     source = Path(args.archive)
     need(source.name == f"agentenv-check-{version}.tar.gz", "Unexpected release asset name")
     raw = read_file(source, MAX_ARCHIVE)
@@ -266,8 +266,8 @@ def install(args):
         validate_payload(payload, manifest, version)
         smoke = directory / ENTRY
         write_file(smoke, payload, 0o755)
-        env = {"HOME": tmp, "PATH": "/usr/bin:/bin", "BUN_RUNTIME_TRANSPILER_CACHE_PATH": "0"}
-        output = run_checked([bun, str(smoke), "--version"], "Release readiness check failed",
+        env = {"HOME": tmp, "PATH": "/usr/bin:/bin"}
+        output = run_checked([node, str(smoke), "--version"], "Release readiness check failed",
                              env=env, cwd=directory)
         need(output.strip() == version.encode(), "Release executable version does not match")
     root = store_root(True)
@@ -328,7 +328,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     setup = commands.add_parser("install")
     setup.add_argument("archive")
-    for option in ("repo", "tag", "workflow", "gh", "bun"):
+    for option in ("repo", "tag", "workflow", "gh", "node"):
         setup.add_argument("--" + option, required=True)
     commands.add_parser("rollback")
     commands.add_parser("uninstall")

@@ -31,8 +31,8 @@ These were measured on 2026-12-28 with Bun 1.5.0 and Node 24.
 
 | Option | What the user needs | Finding |
 | --- | --- | --- |
-| **npm package that runs on Node** (recommended) | Node, which npm users already have | The bundle is about 200 KB. With `Bun.TOML` (two places) and `bun:ffi` stubbed out, that build printed its version on Node 24. The only use of `bun:ffi` was removed in step 2. A build with `--target node` also fails on the `import.meta.main` check in `src/cli/main.ts`. Older Node versions were not tested |
-| npm package that runs on Bun | Node and Bun | Works today. The extra runtime is the main obstacle for new users |
+| **npm package that runs on Node** (recommended) | Node, which npm users already have | The bundle is about 200 KB. It has run on Node since step 3 and passes the CLI tests on Node 22.12.0, 24, and 26 |
+| npm package that runs on Bun | Node and Bun | This was the state before step 3. The extra runtime is the main obstacle for new users |
 | Standalone executable | Nothing | 140 MB per platform, and macOS signing and notarization would be needed |
 | Homebrew tap | Homebrew | Useful later as a second channel on top of the npm package |
 
@@ -53,7 +53,7 @@ Issues are created after this plan is accepted. Work from top to bottom.
 | --- | --- | --- | --- | --- |
 | 1 | Readable comparison | · | Names, changed files, and exit code 0 for no change | Done |
 | 2 | Reduce the command surface | D1 | Help shows only `doctor`, `snapshot`, `diff`, and `report`. Existing snapshots stay readable | Done |
-| 3 | Run on Node | 2 | An entry check that every supported Node version understands replaces `import.meta.main`. A bundled TOML parser replaces `Bun.TOML` and gives the same results on the existing fixtures. The built CLI passes the CLI tests on the oldest supported Node version. Bun remains a development tool | · |
+| 3 | Run on Node | 2 | An entry check that every supported Node version understands replaces `import.meta.main`. A bundled TOML parser replaces `Bun.TOML` and gives the same results on the existing fixtures. The built CLI passes the CLI tests on the oldest supported Node version. Bun remains a development tool | Done |
 | 4 | Simple first run | 1 | A saved snapshot exits with 0, with gaps still listed in the output and in `unknown`. `snapshot save` without a label uses the date and time, and `diff` without labels compares the latest two | · |
 | 5 | Detect edited skills, hooks, and MCP servers | 1 | A standalone `SKILL.md` edit and a changed hook or server definition are reported by name, without storing commands or secrets | · |
 | 6 | Two weeks of own use | 1 | Snapshots around every real update, with each false, missing, or confusing result recorded as an issue | · |
@@ -62,7 +62,7 @@ Issues are created after this plan is accepted. Work from top to bottom.
 | 9 | First publish (*approval*) | 4, 5, 6, 8 | See below | · |
 | 10 | README for new users and announcement (*approval*) | 9 | The quick start uses `npx`. A short recording shows a real comparison with synthetic data | · |
 
-Step 6 can run alongside 2 to 5. Step 3 has to keep the root package free of runtime dependencies. A development dependency also needs a change to `assertDependencyFree` in `scripts/build.ts`, or its own folder like `tools/typecheck`. The parser's license has to ship with the bundle.
+Step 6 can run alongside 2 to 5. The root package has to stay free of runtime dependencies. A bundled development dependency has to ship with its license.
 
 ### First publish
 

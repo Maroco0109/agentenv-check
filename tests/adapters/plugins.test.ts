@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory } from "../../src/domain/model";
 import { discoverPlugins } from "../../src/providers/plugins";
 import { discover } from "../../src/discovery/inventory";
 import { compareSnapshots } from "../../src/domain/compare";
 import { saveSnapshot } from "../../src/storage/snapshots";
+import { cli as launcher } from "../cli";
 
 function fixtures(run: (roots: { home: string; project: string; put: (path: string, data: string | object) => void }) => void) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "agentenv-plugin-")));
@@ -190,7 +190,6 @@ test("P8 checks declaration names and retains disagreeing versions by source", (
   expect(read().reasons).toContain("PLUGIN_MANIFEST_VERSION_CONFLICT");
 }));
 
-const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
 const pluginCanary = "p8-private";
 
 function pluginCli(home: string, project: string, bin = "") {
@@ -203,7 +202,7 @@ function pluginCli(home: string, project: string, bin = "") {
     safe,
     run<T = Inventory>(args: string[], vendorPlugins?: object) {
       const command = Bun.spawnSync([
-        process.execPath, entry, ...args, "--project", project, "--json",
+        ...launcher, ...args, "--project", project, "--json",
         ...(vendorPlugins === undefined ? [] : ["--evidence-stdin"]),
       ], {
         cwd: project, env: { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", HOME: home, PATH: bin, XDG_STATE_HOME: stateHome },
@@ -396,7 +395,7 @@ test("P8 an indexed Claude declaration conflict is visible without reducing memb
     coverage: "complete", reasons: ["PLUGIN_MANIFEST_VERSION_CONFLICT"], observations: doctor.report.data.observations,
   });
   for (const args of [["doctor"], ["snapshot", "save", "manifest-conflict-human"]]) {
-    const result = Bun.spawnSync([process.execPath, entry, ...args, "--project", project], {
+    const result = Bun.spawnSync([...launcher, ...args, "--project", project], {
       cwd: project, env: { HOME: home, PATH: "", XDG_STATE_HOME: cli.stateHome, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
       stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 5000,
     });

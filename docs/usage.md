@@ -2,20 +2,21 @@
 
 AgentEnv Check records what you can observe about a project's agent environment before and after an update. It compares local CLI candidates, plugin versions, configuration scopes, and fingerprints of selected files. Use it to decide what to recheck in your usual agent.
 
-[Back to the README](../README.md) · Source preview for macOS on Apple Silicon with Bun 1.5.0. Start from a source checkout. See the [support matrix](support-matrix.md) and [release decision](release-decision.md).
+[Back to the README](../README.md) · Source preview for macOS on Apple Silicon with Node.js 22.12 or later. Start from a source checkout. See the [support matrix](support-matrix.md) and [release decision](release-decision.md).
 
 ## Compare before and after an update
 
-Run these commands from the AgentEnv Check checkout with Bun 1.5.0. Replace `.` with the same project directory throughout to inspect a different project. The dependency-free build needs only Bun.
+Run these commands from the AgentEnv Check checkout. Bun 1.5.0 builds the CLI, and Node.js runs it. Replace `.` with the same project directory throughout to inspect a different project.
 
 ```sh
+bun install
 bun run build
-bun dist/agentenv-check.js doctor --project .
-bun dist/agentenv-check.js snapshot save before-01 --project .
+node dist/agentenv-check.js doctor --project .
+node dist/agentenv-check.js snapshot save before-01 --project .
 # Update the agent or plugin using your usual workflow.
-bun dist/agentenv-check.js snapshot save after-01 --project .
-bun dist/agentenv-check.js diff before-01 after-01 --project . --json
-bun dist/agentenv-check.js report --from before-01 --to after-01 --project .
+node dist/agentenv-check.js snapshot save after-01 --project .
+node dist/agentenv-check.js diff before-01 after-01 --project . --json
+node dist/agentenv-check.js report --from before-01 --to after-01 --project .
 ```
 
 Use fresh labels for each comparison. A label is immutable within its project. `snapshot list` shows the saved labels and IDs. If a saved record cannot be validated, the list still shows the others, names the unreadable label in human output, and returns exit code 3 with `SNAPSHOT_RECORD_UNREADABLE`. A linked record, or one that changes while being read, stops the listing with exit code 4. A save can return exit code 3 and still create a snapshot with partial inventory.
@@ -71,7 +72,7 @@ Pass `--evidence-stdin` to `doctor` or `snapshot save LABEL` to compare supplied
 
 ```sh
 printf '%s\n' '{"schemaVersion":1,"installations":[{"provider":"omx","executableVersion":"0.31.7","receiptVersion":"0.28.0","pending":true}]}' |
-  bun dist/agentenv-check.js doctor --evidence-stdin --project . --json
+  node dist/agentenv-check.js doctor --evidence-stdin --project . --json
 ```
 
 Input is a UTF-8 JSON document of up to 512 KiB. Include at least one row and use one row per provider. Each row needs at least one observation. Omit unknown fields. Direct executable versions attach to a single PATH candidate when one can be identified. A missing interruption status stays unknown.
@@ -128,9 +129,9 @@ Use the full candidate ID from your own diagnostic output. Supply at most 256 di
 Save a bounded hash index with `--integrity-cache`, then reuse it for a diagnostic or a new snapshot in the same project.
 
 ```sh
-bun dist/agentenv-check.js snapshot save cold --project . --integrity-cache
-bun dist/agentenv-check.js doctor --project . --reuse-integrity cold --json
-bun dist/agentenv-check.js snapshot save warm --project . --reuse-integrity cold --integrity-cache
+node dist/agentenv-check.js snapshot save cold --project . --integrity-cache
+node dist/agentenv-check.js doctor --project . --reuse-integrity cold --json
+node dist/agentenv-check.js snapshot save warm --project . --reuse-integrity cold --integrity-cache
 ```
 
 Reused scans still enumerate and check eligible files. Hash reuse depends on matching file metadata. Manifest declaration reads are counted separately from content hashing. A valid snapshot without an index triggers a full scan with `INTEGRITY_INDEX_UNAVAILABLE`. See the [fingerprint limits](compatibility.md#incremental-plugin-fingerprints).
@@ -142,11 +143,12 @@ Reused scans still enumerate and check eligible files. Hash reuse depends on mat
 ## Verify a local build
 
 ```sh
+bun install
 bun run typecheck
 bun run build
 bun test
 bun run verify:package
-bun dist/agentenv-check.js doctor --verify
+node dist/agentenv-check.js doctor --verify
 ```
 
 `verify:package` checks that both local archives carry the same CLI payload. `doctor --verify` checks the running file against the local manifest and reports PATH resolution. Expect exit code 3 for a matching local build because release provenance remains unverified. A payload mismatch or conflicting PATH candidates produce exit code 4.
