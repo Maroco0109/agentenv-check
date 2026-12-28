@@ -12,12 +12,15 @@ Pull request [#2](https://github.com/Maroco0109/agentenv-check/pull/2), branch `
 - **Skills** stay comparable when a source has a linked folder, an unsupported name, or another unread location, provided both snapshots have the same unread locations.
 - **Nested skills** inside another skill's folder are listed. Previously the search stopped at the first `SKILL.md`, so adding one above existing skills reported them as removed.
 - **The state directory** cannot overlap `~/.claude.json` or a parent `.mcp.json`.
+- **CI** reruns itself when GitHub assigns no macOS runner. `retry-ci.yml` makes up to four attempts and leaves every other failure alone.
 
 **Decisions**
 
 - The parent lookup follows Claude Code 2.1.358, checked with `claude mcp list` in a temporary home. It goes up to the filesystem root and does not stop at the Git root or the home directory.
 - The project MCP source and the skill sources use method `extensions-v2`. An earlier snapshot cannot show that a server in a parent directory or a nested skill is new, so the two methods are not compared. Other sources keep `extensions-v1`.
 - Links are still not followed. Every place where the skill search stops is recorded as an unread location, and a listed skill is never inside one. Equal unread locations therefore mean that the listed skills can be compared.
+
+- CI stays on macOS arm64, the supported platform. GitHub cancels a job that waits 15 minutes for a runner, and this shortage also affects `macos-26` and `macos-latest` ([actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291)), so another label does not avoid it.
 
 **Known gaps**
 
