@@ -325,3 +325,14 @@ test("P12 protects Gemini and Hermes homes on both sides of a state alias", () =
     expect(existsSync(ancestor)).toBe(false);
   }
 }));
+
+test("T07 protects every scanned Claude configuration file", () => fixture((home) => {
+  const project = join(home, "work/repo");
+  mkdirSync(project, { recursive: true });
+  for (const path of [".claude.json", ".mcp.json", "work/.mcp.json", "work/repo/.mcp.json"]) {
+    const stateHome = join(home, path);
+    expect(() => projectDir(projectId, true, { home, stateHome, project })).toThrow("STATE_HOME_OVERLAP");
+    expect(existsSync(stateHome)).toBe(false);
+  }
+  expect(projectDir(projectId, true, { home, stateHome: join(home, "work/state"), project })).toContain("work/state");
+}));
