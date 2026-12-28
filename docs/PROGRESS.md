@@ -4,7 +4,7 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-28 · Extension source gaps
 
-Branch `fix/extension-source-gaps`. No issue or pull request yet.
+Pull request [#2](https://github.com/Maroco0109/agentenv-check/pull/2), branch `fix/extension-source-gaps`. No related issue.
 
 **Changed**
 
