@@ -93,12 +93,14 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
       ]);
     }
     if (subcommand === "list") {
-      const snapshots = listSnapshots(scope.projectId, state).map(summary);
-      const lines = snapshots.length
-        ? snapshots.map((item) => `  ${item.label} [${item.id.slice(0, 12)}]  ${item.createdAt}`)
+      const { snapshots, unreadable } = listSnapshots(scope.projectId, state);
+      const lines = snapshots.length || unreadable.length
+        ? [...snapshots.map((item) => `  ${item.label} [${item.id.slice(0, 12)}]  ${item.createdAt}`),
+          ...unreadable.map((label) => `  ${label}  unreadable record`)]
         : ["  No snapshots found for this project."];
+      const gaps = unreadable.length ? ["SNAPSHOT_RECORD_UNREADABLE"] : [];
       return emit({
-        ...base, result: "success", reasons: [], unknown: [], data: snapshots,
+        ...base, result: unreadable.length ? "unknown" : "success", reasons: gaps, unknown: gaps, data: snapshots.map(summary),
       }, json, ["Project snapshots", ...lines]);
     }
 

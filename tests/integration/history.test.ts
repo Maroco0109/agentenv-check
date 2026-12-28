@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -206,6 +206,15 @@ test("P11 cache labels are scoped and invalid inputs remain distinct from a full
     expect(save.report.reasons).toEqual(["SNAPSHOT_UNAVAILABLE"]);
   }
   expect(readdirSync(records).sort()).toEqual(["snapshot-corrupt.json", "snapshot-no-index.json"]);
+  const listed = run(["snapshot", "list"], project);
+  expect(listed.exit).toBe(3);
+  expect(listed.report).toMatchObject({ result: "unknown", reasons: ["SNAPSHOT_RECORD_UNREADABLE"], data: [{ label: "no-index" }] });
+  const linked = join(records, "snapshot-linked.json");
+  symlinkSync(validPath, linked);
+  const unsafe = run(["snapshot", "list"], project);
+  expect(unsafe.exit).toBe(4);
+  expect(unsafe.report.reasons).toEqual(["SNAPSHOT_CONFLICT"]);
+  rmSync(linked);
   for (const args of [
     ["doctor", "--reuse-integrity"], ["doctor", "--integrity-cache"],
     ["doctor", "--verify", "--reuse-integrity", "no-index"], ["doctor", "--profile", "--reuse-integrity", "no-index"],

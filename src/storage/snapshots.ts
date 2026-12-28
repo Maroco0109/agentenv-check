@@ -333,18 +333,34 @@ export function readSnapshot(label: string, projectId: string, options: StateOpt
   return raw as unknown as Snapshot;
 }
 
-export function listSnapshots(projectId: string, options: StateOptions = {}): Snapshot[] {
+export interface SnapshotList {
+  snapshots: Snapshot[];
+  /** Labels whose record exists but does not pass validation. */
+  unreadable: string[];
+}
+
+export function listSnapshots(projectId: string, options: StateOptions = {}): SnapshotList {
   const dir = projectDir(projectId, false, options);
   let entries: string[];
   try {
     entries = readdirSync(dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { snapshots: [], unreadable: [] };
     throw error;
   }
-  const snapshots = entries.flatMap((entry) => {
+  const snapshots: Snapshot[] = [];
+  const unreadable: string[] = [];
+  for (const entry of entries) {
     const label = /^snapshot-(.+)\.json$/.exec(entry)?.[1];
-    return label && labelPattern.test(label) ? [readSnapshot(label, projectId, options)] : [];
-  });
-  return snapshots.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.label.localeCompare(b.label));
+    if (!label || !labelPattern.test(label)) continue;
+    try {
+      snapshots.push(readSnapshot(label, projectId, options));
+    } catch (error) {
+      // An unsafe state path still stops the listing. A record removed during the listing is left out.
+      if (!(error instanceof StorageError) || error.code === "CONFLICT") throw error;
+      if (error.code === "INVALID") unreadable.push(label);
+    }
+  }
+  snapshots.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.label.localeCompare(b.label));
+  return { snapshots, unreadable: unreadable.sort() };
 }

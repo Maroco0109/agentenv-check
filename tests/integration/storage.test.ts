@@ -22,12 +22,12 @@ function fixture(run: (home: string, stateHome: string) => void) {
 
 test("T07 snapshot names are immutable and project-local", () => fixture((home, stateHome) => {
   const options = { home, stateHome };
-  expect(listSnapshots(projectId, options)).toEqual([]);
+  expect(listSnapshots(projectId, options)).toEqual({ snapshots: [], unreadable: [] });
   expect(existsSync(stateHome)).toBe(false);
   const first = saveSnapshot("before", inventory, options);
   expect(() => saveSnapshot("before", inventory, options)).toThrow("STATE_FILE_EXISTS");
   expect(readSnapshot("before", projectId, options)).toEqual(first);
-  expect(listSnapshots(projectId, options)).toEqual([first]);
+  expect(listSnapshots(projectId, options)).toEqual({ snapshots: [first], unreadable: [] });
   expect(() => readSnapshot("before", secondId, options)).toThrow("STATE_FILE_MISSING");
   expect(saveSnapshot("before", { ...inventory, projectId: secondId }, options).id).not.toBe(first.id);
   const dir = projectDir(projectId, false, options);
