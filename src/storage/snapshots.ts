@@ -2,10 +2,11 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { version } from "../../package.json";
 import {
-  desktopAppReasons, digest, extensionSourceDefinitions, extensionSourceKey, extensionSourceReasons,
+  desktopAppReasons, digest, extensionMethods, extensionSourceDefinitions, extensionSourceKey, extensionSourceReasons,
   installationReasons, integrityIndexReasons, integrityStatReasons, isEvidenceVersion, isExtensionKind,
   isLocalPluginVersion, isManagedProvider, isPathRuntime, isSourceTag, managedProviderIds, maxExecutableEvidence,
   maxFingerprintDirectoryEntries, maxFingerprintEntries, maxIntegrityBytes, maxIntegrityEntries,
+  maxUnresolvedSkills,
 } from "../domain/model";
 import type {
   DesktopApp, ExecutableEvidence, ExtensionSource, InstallationObservation, Inventory, Observation, PluginEvidence, ProviderId,
@@ -47,7 +48,7 @@ function exact(value: unknown, keys: string[]): value is Record<string, unknown>
     && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function oneOf(value: unknown, values: string[]): boolean {
+function oneOf(value: unknown, values: readonly string[]): boolean {
   return typeof value === "string" && values.includes(value);
 }
 
@@ -252,12 +253,21 @@ function validExecutables(rows: unknown, observations: Observation[], installati
     && rows.every(row => runtimeProviders.get(row.candidateId) === row.provider && !providerDirect.has(row.provider));
 }
 
+function validUnresolved(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0 && value.length <= maxUnresolvedSkills
+    && value.every((id: unknown, index) => typeof id === "string" && candidateHash.test(id) && (index === 0 || value[index - 1] < id));
+}
+
 function validExtensionSource(value: unknown): value is ExtensionSource {
   const keys = ["provider", "kind", "scope", "source", "coverage", "method"];
   const hasReason = value !== null && typeof value === "object" && Object.hasOwn(value, "reason");
   if (hasReason) keys.push("reason");
+  const hasUnresolved = value !== null && typeof value === "object" && Object.hasOwn(value, "unresolved");
+  if (hasUnresolved) keys.push("unresolved");
   if (!exact(value, keys) || typeof value.source !== "string" || !Object.hasOwn(extensionSourceDefinitions, value.source)
-    || value.method !== "extensions-v1" || !oneOf(value.coverage, coverage)) return false;
+    || !oneOf(value.method, extensionMethods(value.source as ExtensionSource["source"])) || !oneOf(value.coverage, coverage)
+    || (hasUnresolved && !(hasReason && value.kind === "skill" && value.method === "extensions-v2"
+      && validUnresolved(value.unresolved)))) return false;
   const definition = extensionSourceDefinitions[value.source as ExtensionSource["source"]];
   return value.provider === definition.provider && definition.kinds.some(kind => kind === value.kind)
     && definition.scopes.some(scope => scope === value.scope)

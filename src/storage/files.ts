@@ -138,11 +138,16 @@ function stateRoot(options: StateOptions) {
   const personalPaths = [
     join(home, ".local/share/harnessctl"), join(home, ".local/state/harnessctl"),
     join(home, ".config/harnessctl"), join(home, ".codex"), join(home, ".claude"), join(home, ".agents"),
-    join(home, ".gemini"), join(home, ".hermes"),
+    join(home, ".gemini"), join(home, ".hermes"), join(home, ".claude.json"),
   ];
   if (options.project !== undefined) {
     const project = realpathSync(options.project);
-    personalPaths.push(...[".agents", ".codex", ".claude", ".mcp.json"].map(name => join(project, name)));
+    personalPaths.push(...[".agents", ".codex", ".claude"].map(name => join(project, name)));
+    // Claude Code also reads .mcp.json from every parent directory.
+    for (let current = project; ; current = dirname(current)) {
+      personalPaths.push(join(current, ".mcp.json"));
+      if (current === dirname(current)) break;
+    }
   }
   if (overlapsPersonal(root, personalPaths)) throw new StorageError("CONFLICT", "STATE_HOME_OVERLAP");
   return root;

@@ -245,9 +245,14 @@ function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<strin
   for (const key of new Set([...leftSources.keys(), ...rightSources.keys()])) {
     const left = leftSources.get(key);
     const right = rightSources.get(key);
-    if (before.toolVersion === after.toolVersion && left?.coverage === "complete"
-      && right?.coverage === "complete" && left.method === right.method) {
+    const sameMethod = before.toolVersion === after.toolVersion && left !== undefined && left.method === right?.method;
+    if (sameMethod && left.coverage === "complete" && right?.coverage === "complete") {
       comparable.add(key);
+    } else if (sameMethod && left.unresolved && right?.unresolved
+      && JSON.stringify(left.unresolved) === JSON.stringify(right.unresolved)) {
+      // Nothing outside the same unread locations is hidden on either side, so the remaining rows can be compared.
+      comparable.add(key);
+      unknown.add("EXTENSION_SOURCE_PARTIALLY_OBSERVED");
     } else {
       unknown.add("EXTENSION_SOURCE_NOT_COMPARABLE");
     }

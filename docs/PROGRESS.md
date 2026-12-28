@@ -2,6 +2,39 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-28 · Extension source gaps
+
+Pull request [#2](https://github.com/Maroco0109/agentenv-check/pull/2), branch `fix/extension-source-gaps`. No related issue.
+
+**Changed**
+
+- **Claude Code project MCP servers** include the `.mcp.json` files in every parent directory.
+- **Skills** stay comparable when a source has a linked folder, an unsupported name, or another unread location, provided both snapshots have the same unread locations.
+- **Nested skills** inside another skill's folder are listed. Previously the search stopped at the first `SKILL.md`, so adding one above existing skills reported them as removed.
+- **The state directory** cannot overlap `~/.claude.json` or a parent `.mcp.json`.
+- **CI** reruns itself when GitHub assigns no macOS runner. `retry-ci.yml` makes up to four attempts and leaves every other failure alone.
+
+**Decisions**
+
+- The parent lookup follows Claude Code 2.1.358, checked with `claude mcp list` in a temporary home. It goes up to the filesystem root and does not stop at the Git root or the home directory.
+- The project MCP source and the skill sources use method `extensions-v2`. An earlier snapshot cannot show that a server in a parent directory or a nested skill is new, so the two methods are not compared. Other sources keep `extensions-v1`.
+- Links are still not followed. Every place where the skill search stops is recorded as an unread location, and a listed skill is never inside one. Equal unread locations therefore mean that the listed skills can be compared.
+
+- CI stays on macOS arm64, the supported platform. GitHub cancels a job that waits 15 minutes for a runner, and this shortage also affects `macos-26` and `macos-latest` ([actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291)), so another label does not avoid it.
+
+**Known gaps**
+
+- Claude Code and Codex load project skills from parent directories up to the repository root. The scan reads only the selected directory and reports the source as complete.
+- A new or removed link leaves its skill source unresolved for that one comparison. This includes links inside a skill folder, so adding a skill that contains a link is not confirmed.
+- Codex follows linked skill folders and searches deeper than three levels. The scan reports both cases as partial coverage.
+- A snapshot holds at most 2,500 observations. A setup with hundreds of skills and servers in every source can exceed that, and the save then fails with `INVALID_SNAPSHOT_INVENTORY`.
+
+**Next candidates**
+
+1. Read project skills from parent directories.
+2. Leave a supplied executable version unbound when a skipped PATH entry could come first.
+3. Run the human pilot described in [pilot.md](pilot.md). It needs participants.
+
 ## 2026-12-28 · Observation coverage fixes
 
 Pull request [#1](https://github.com/Maroco0109/agentenv-check/pull/1), branch `fix/observation-coverage`. No related issue.
@@ -24,14 +57,6 @@ Pull request [#1](https://github.com/Maroco0109/agentenv-check/pull/1), branch `
 
 **Known gaps**
 
-- Claude Code reads `.mcp.json` from parent directories. The scan reads only the selected directory.
 - File and folder names that look like credentials, such as `auth`, are excluded from fingerprints. A plugin's own `.mcp.json` is also outside the fingerprint.
-- One linked skill folder leaves its whole skill source unresolved.
 - A supplied executable version still binds to the only absolute PATH candidate when a skipped PATH entry could come first.
 - The integrity index holds 1,024 entries, so very large plugins are only partly reused.
-
-**Next candidates**
-
-1. Read `.mcp.json` from parent directories.
-2. Compare the readable part of a skill source when one entry is linked.
-3. Run the human pilot described in [pilot.md](pilot.md).

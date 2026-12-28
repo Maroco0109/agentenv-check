@@ -1,0 +1,47 @@
+name: Retry CI without a runner
+# GitHub cancels a job that gets no macOS runner within 15 minutes. This reruns only those jobs.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+concurrency:
+  group: retry-ci-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # This job can write to Actions, so it never checks out or runs code from the pull request.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          MAX_ATTEMPTS: 4
+        run: |
+          set -euo pipefail
+          run() { gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq "$1"; }
+          while true; do
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" \
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')
+            if [ -z "$jobs" ]; then echo "Nothing to retry."; exit 0; fi
+            for job in $jobs; do
+              missing=$(gh api "repos/$GH_REPO/check-runs/$job/annotations" \
+                --jq 'any(.[]; .message | startswith("The job was not acquired by Runner"))')
+              if [ "$missing" != true ]; then echo "Job $job ended for another reason."; exit 0; fi
+            done
+            attempt=$(run .run_attempt)
+            if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+              echo "::warning::No macOS runner after $attempt attempts. Rerun CI later."
+              exit 0
+            fi
+            echo "Attempt $attempt got no runner. Starting another."
+            gh run rerun "$RUN_ID" --failed
+            until [ "$(run '"\(.run_attempt > '"$attempt"') \(.status)"')" = "true completed" ]; do sleep 20; done
+          done

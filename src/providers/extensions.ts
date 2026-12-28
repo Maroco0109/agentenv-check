@@ -1,5 +1,5 @@
-import { basename, join } from "node:path";
-import { extensionSourceDefinitions, identity } from "../domain/model";
+import { basename, dirname, join } from "node:path";
+import { extensionMethods, extensionSourceDefinitions, identity, maxUnresolvedSkills } from "../domain/model";
 import type { ExtensionKind, ExtensionScope, ExtensionSource, Observation } from "../domain/model";
 import { claudeProjectKey } from "./claude-project";
 import { failure, list, LocalReadError, maxDirectoryEntries, object, pathExists, read, regularFileExists, sameProject } from "./plugin-files";
@@ -19,8 +19,13 @@ const sources = {
 type Source = ExtensionSource["source"];
 type Gap = NonNullable<ExtensionSource["reason"]>;
 type Document = { data?: Record<string, unknown>; gap?: Gap };
-type Names = { names: string[]; gap?: Gap };
+type Names = { names: string[]; gap?: Gap; unresolved?: string[] };
 const maxSkillDepth = 3;
+// A skill folder also holds its own files, so the search below it has separate and larger limits per source.
+const maxNestedDepth = 12;
+const maxNestedEntries = 16384;
+const maxNestedDirectoryEntries = 1024;
+const maxNestedSkills = 64;
 // Claude Code keeps per-project history next to its MCP servers, so this file outgrows other settings.
 const maxUserConfig = 8 * 1024 * 1024;
 const safeName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}(?![\s\S])/;
@@ -76,6 +81,20 @@ function namesFrom(document: Document, kind: "hook" | "mcp", key: string): Names
   return { names, gap };
 }
 
+/** Claude Code merges the servers of every .mcp.json from the selected directory up to the filesystem root. */
+function projectServers(project: string): Names {
+  const names = new Set<string>();
+  let gap: Gap | undefined;
+  for (let directory = project; ; directory = dirname(directory)) {
+    const found = namesFrom(readDocument(directory, sources["claude-mcp"], false), "mcp", "mcpServers");
+    gap ??= found.gap;
+    for (const name of found.names) names.add(name);
+    if (directory === dirname(directory)) break;
+  }
+  if (names.size > maxDirectoryEntries) return { names: [], gap: "EXTENSION_SOURCE_LIMIT" };
+  return { names: [...names].sort(), gap };
+}
+
 /** Local MCP servers live under the matching project entry of the user configuration. */
 function localProject(document: Document, project: string): Document {
   if (!document.data || !Object.hasOwn(document.data, "projects")) return document.gap ? document : {};
@@ -95,43 +114,90 @@ function localProject(document: Document, project: string): Document {
 
 function skillNames(root: string, path: string): Names {
   const names: string[] = [];
+  const unresolved: string[] = [];
   let gap: Gap | undefined;
+  let located = true;
   let inspected = 0;
+  let nestedEntries = 0;
+  let nestedSkills = 0;
+  function leave(reason: Gap, location: string) {
+    gap ??= reason;
+    if (location) unresolved.push(location);
+    else located = false;
+  }
+  /**
+   * Finds skills below a skill. A parent SKILL.md must not make the skills under it look removed.
+   * A recorded location never covers a listed name: a trailing slash means only the contents were not read.
+   */
+  function nested(skill: string) {
+    const found: string[] = [];
+    const gaps: [Gap, string][] = [];
+    function walk(relativePath: string, depth: number): boolean {
+      const directory = join(path, relativePath);
+      try {
+        if (depth > 0 && regularFileExists(root, join(directory, "SKILL.md"))) {
+          if (relativePath.slice(skill.length + 1).split("/").every(name => safeName.test(name))) found.push(relativePath);
+          else gaps.push(["EXTENSION_SOURCE_INVALID", relativePath]);
+          if (++nestedSkills > maxNestedSkills) return false;
+        }
+      } catch (error) {
+        gaps.push([readGap(error), relativePath]);
+        return true;
+      }
+      try {
+        for (const entry of list(root, directory, maxNestedDirectoryEntries)) {
+          if (++nestedEntries > maxNestedEntries) return false;
+          const location = join(relativePath, entry.name);
+          if (entry.isSymbolicLink()) gaps.push(["EXTENSION_SOURCE_UNSAFE", location]);
+          else if (!entry.isDirectory()) continue;
+          else if (depth === maxNestedDepth) gaps.push(["EXTENSION_SOURCE_LIMIT", location]);
+          else if (!walk(location, depth + 1)) return false;
+        }
+      } catch (error) {
+        gaps.push([readGap(error), `${relativePath}/`]);
+      }
+      return true;
+    }
+    if (!walk(skill, 0)) return leave("EXTENSION_SOURCE_LIMIT", `${skill}/`);
+    names.push(...found);
+    for (const [reason, location] of gaps) leave(reason, location);
+  }
   function visit(relativePath: string, depth: number) {
     const directory = join(path, relativePath);
     try {
       if (depth > 0 && regularFileExists(root, join(directory, "SKILL.md"))) {
         names.push(relativePath);
+        nested(relativePath);
         return;
       }
       const entries = list(root, directory);
       if (depth === maxSkillDepth) {
-        if (entries.some((entry) => entry.isDirectory() || entry.isSymbolicLink())) gap ??= "EXTENSION_SOURCE_LIMIT";
+        if (entries.some((entry) => entry.isDirectory() || entry.isSymbolicLink())) leave("EXTENSION_SOURCE_LIMIT", relativePath);
         return;
       }
       for (const entry of entries) {
         if (++inspected > maxDirectoryEntries) {
-          gap ??= "EXTENSION_SOURCE_LIMIT";
+          leave("EXTENSION_SOURCE_LIMIT", "");
           break;
         }
         if (depth === 0 && entry.name === ".trash") continue;
         if (entry.isSymbolicLink()) {
-          gap ??= "EXTENSION_SOURCE_UNSAFE";
+          leave("EXTENSION_SOURCE_UNSAFE", join(relativePath, entry.name));
           continue;
         }
         if (!entry.isDirectory()) continue;
         if (!safeName.test(entry.name) && !(depth === 0 && entry.name === ".system")) {
-          gap ??= "EXTENSION_SOURCE_INVALID";
+          leave("EXTENSION_SOURCE_INVALID", join(relativePath, entry.name));
           continue;
         }
         visit(join(relativePath, entry.name), depth + 1);
       }
     } catch (error) {
-      if (depth > 0 || failure(error) !== "missing") gap ??= readGap(error);
+      if (depth > 0 || failure(error) !== "missing") leave(readGap(error), relativePath);
     }
   }
   visit("", 0);
-  return { names, gap };
+  return { names, gap, ...(located && unresolved.length && unresolved.length <= maxUnresolvedSkills ? { unresolved } : {}) };
 }
 
 function gated(root: string, path: string): Gap | undefined {
@@ -160,6 +226,7 @@ export function discoverExtensions(home: string, project: string, displayNames?:
       const skills = kinds[0] === "skill";
       const document = trustGate || skills ? {}
         : source === "claude-user-config" ? scope === "local" ? localProject(claudeConfig, project) : claudeConfig
+        : source === "claude-mcp" ? {}
         : source === "codex-config" && scope === "user" ? userConfig
         : readDocument(root, path, source === "codex-config");
 
@@ -167,11 +234,15 @@ export function discoverExtensions(home: string, project: string, displayNames?:
         // Claude Code reads MCP servers from its user configuration and .mcp.json, never from settings files.
         if (kind === "mcp" && (source === "claude-settings" || source === "claude-settings-local")) continue;
         const visible = trustGate ? { names: [], gap } : kind === "skill" ? skillNames(root, path)
+          : source === "claude-mcp" ? projectServers(project)
           : namesFrom(document, kind, kind === "hook" ? "hooks" : provider === "codex" ? "mcp_servers" : "mcpServers");
         const coverage = visible.gap ? visible.names.length > 0 ? "partial" : "unknown" : "complete";
         extensionSources.push({
-          provider, kind, scope, source, coverage, method: "extensions-v1",
+          provider, kind, scope, source, coverage, method: extensionMethods(source)[0]!,
           ...(visible.gap ? { reason: visible.gap } : {}),
+          ...(visible.unresolved ? {
+            unresolved: visible.unresolved.map(name => identity("extension-gap", provider, scope, source, name)).sort(),
+          } : {}),
         });
         if (visible.gap) reasons.add(visible.gap);
         for (const name of visible.names) {
