@@ -1,0 +1,65 @@
+# Compatibility and evidence
+
+## What the adapters read
+
+Executable discovery uses absolute PATH entries and preserves multiple candidates. A version comes from matching package metadata or a recognized Claude Code native version location. Unrecognized wrappers can appear with an unknown version.
+
+Plugin discovery reads specific Codex and Claude Code settings and cache files under the current home or selected project. It uses those layouts directly. Authentication, sessions, remote registries, and arbitrary provider configuration roots are outside the preview. Unsupported, ambiguous, or unreadable metadata remains unknown.
+
+Plugin versions can come from matching `.codex-plugin/plugin.json`, root `plugin.json`, and `.claude-plugin/plugin.json` declarations or a Claude Code installation record. New declaration formats require a matching package name. A legacy Codex manifest can omit the name if its cache path uniquely identifies the package. A folder version stays folder evidence. Disagreeing declarations keep their individual versions and leave the representative version unknown.
+
+Supply an installed plugin list with `--evidence-stdin` to distinguish provider-reported installations from cache and settings observations. The adapter matches the provider, full plugin ID, and any supplied scope and project. Host-wide claims with no scope attach only to a unique existing match. Ambiguous or duplicate claims remain unresolved. Available, synced, and session-only claims are excluded. Claude Code built-ins rely on an explicit supplied list. A supplied list documents the provider observation and leaves session execution unverified.
+
+Plugin fingerprints cover selected manifests and bounded files in skills, commands, agents, hooks, and scripts. They can identify a change while the declared version remains fixed. Equal partial fingerprints establish equality only for the observed inputs. Changed scope, missing evidence, and incompatible observation methods can leave comparisons unresolved. Additions and removals require complete comparable inventories.
+
+## Configured skills, hooks, and MCP servers
+
+The scan checks `.agents/skills`, `.codex/skills`, and `.claude/skills` under the selected home and project. It looks for readable regular `SKILL.md` files up to three directory levels deep. It inspects at most 256 directory entries per source, includes nested skill groups and `.system`, and skips the root `.trash` archive. Shared `.agents/skills` uses the `agents-skills` source under Codex. Each name's identity includes its scope, source, and relative skill location.
+
+Codex events come from `.codex/hooks.json` and MCP keys from `.codex/config.toml`. Project Codex and shared settings need a matching Codex trust entry. Claude Code events and MCP keys come from user and project `.claude/settings.json` and project `.claude/settings.local.json`. The project `.mcp.json` supplies a separate source. Claude Code project observations describe selected files and leave runtime trust unverified.
+
+The scan bounds settings documents to 256 KiB. Linked paths, malformed settings, and truncated sources report incomplete coverage. Each event is counted once even when it has multiple hook definitions. Reports exclude commands, arguments, URLs, environment values, and skill contents. [Support matrix](support-matrix.md)
+
+## Installation evidence
+
+`doctor --evidence-stdin` and `snapshot save LABEL --evidence-stdin` can accept user-supplied installation observations for `codex`, `claude-code`, `omx`, `omc`, `gemini`, and `hermes`. A direct version describes the supplied observation. The static runtime row still reports package metadata and the observed executable fingerprint separately. The raw input is discarded after validation.
+
+`--harnessctl-readonly` reads the top-level `omx` version from `~/.codex/.omx/harnessctl-receipt.json` and recognizes the ASCII marker `omx` in `~/.local/state/harnessctl/incomplete`. Missing, unsafe, or unreadable records remain unobserved. The bridge reads only from the selected home and uses the same bounded filesystem checks as the plugin adapter. A missing marker leaves completion unverified.
+
+`diff` and `report` expose installation warnings by side in `data.installationWarnings`. A confirmed installation change appears on its matching runtime change or separately in `data.installationChanges`. Only comparable observations of the same source can confirm a change. A comparison with a confirmed change returns exit code 1 even if one of the installation observations is incomplete.
+
+## Desktop bundle and executable versions
+
+The macOS scan recognizes `ChatGPT.app` and `Claude.app` in the selected home's `Applications` directory by exact bundle IDs. It also checks `/Applications` when the selected home matches the macOS account home. The scan accepts bounded UTF-8 XML property lists, including Apple's standard declaration, without loading external definitions. Binary property lists, links, and unrecognized bundles leave the observation unresolved.
+
+The adapter checks the fixed bundled Codex executable path in ChatGPT and preserves matching PATH aliases in their existing order. App-only candidates stay outside PATH priority and profile management. The Claude Desktop bundle version leaves the Claude Code CLI version unobserved by the app adapter.
+
+`doctor` and `snapshot save LABEL` accept candidate-bound executable versions in the `executables` section of `--evidence-stdin`. A candidate ID must match the current observation and its provider. Reports retain supplied executable observations independently from bundle and package metadata. App version changes appear in `data.desktopChanges`.
+
+## Incremental plugin fingerprints
+
+Use `--reuse-integrity LABEL` with `doctor` or `snapshot save NEW` to read a validated index from the same project. A missing or invalid snapshot produces `SNAPSHOT_UNAVAILABLE`. A valid snapshot without an index triggers a full scan with `INTEGRITY_INDEX_UNAVAILABLE`. Only `snapshot save --integrity-cache` writes an index. Each index holds at most 1,024 entries and 384 KiB within the snapshot size budget.
+
+Every scan repeats eligibility and safety checks. Cached hashes apply only when the fingerprint method, plugin identity, relative path hash, device, inode, size, modification time, and change time match. Changed metadata triggers a fresh read. Counts for inspected, hashed, reused, and excluded entries and separate manifest declaration reads describe the current scan. File size, entry count, traversal depth, and directory limits can leave the fingerprint unknown. Reused hashes depend on the file metadata available to the scanner. Partial fingerprints cover only the selected files.
+
+Comparison and self-test targets exclude indexes and scan counts. Old snapshots and attempts remain readable.
+
+## Gemini and Hermes metadata
+
+Gemini CLI package evidence requires a matching `@google/gemini-cli` manifest name and `gemini` bin target. Hermes project metadata requires the fixed executable under `~/.hermes/hermes-agent/.hermes/bin` and `project.name = "hermes-agent"` in the matching `pyproject.toml`. The scan also recognizes a fixed wrapper that uses `exec` with that absolute executable path and forwards its arguments. Discovery uses bounded reads and never launches candidates.
+
+The Hermes adapter reports a source tag only when a detached HEAD exactly matches one readable loose numeric version tag. Annotated tags, packed refs, branch pointers, and ambiguous matches leave the source tag unobserved. Project and tag versions are separate from direct executable evidence. [Support matrix](support-matrix.md)
+
+## What a snapshot establishes
+
+Snapshots record the tool version, observation method, and inventory for the project's canonical path. A move that changes that path changes the project's scope. Compare snapshots created for the same project with the same tool and adapter versions. Snapshots support diagnosis. Reinstalling or pinning third-party tools and plugins is outside the preview.
+
+Treat installation records, enablement settings, session loading, and execution as separate evidence. An enabled setting makes a claim about configuration. Loading and execution in a real session still need session-specific evidence.
+
+`probe --fixture self-test` exercises AgentEnv Check's own event check against a named snapshot. It requires a complete matching inventory before and after the attempt. A snapshot with supplied installation or executable evidence, a supplied plugin list, or opt-in manager observations is outside the self-test scope. `report` compares attempts from the two selected snapshots. Missing, conflicting, and incompatible attempts stay unknown. A passing self-test provides evidence about the test path inside AgentEnv Check. Real agent and plugin execution remain unverified.
+
+## Storage and sharing
+
+Project state uses its own directory with mode `0700` and records with mode `0600`. Linked or unsafe state paths are rejected. The strict install path has a separate activation directory. [Installation and recovery](recovery.md)
+
+Hashed identifiers stay stable for equivalent observations and can be correlated across outputs. Keep human output from `--local-names` private. Choose generic labels and review versions, hashes, timestamps, and labels before sharing JSON.

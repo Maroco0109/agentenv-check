@@ -1,0 +1,165 @@
+import { basename, join } from "node:path";
+import { extensionSourceDefinitions, identity } from "../domain/model";
+import type { ExtensionKind, ExtensionScope, ExtensionSource, Observation } from "../domain/model";
+import { failure, list, LocalReadError, maxDirectoryEntries, object, pathExists, read, regularFileExists } from "./plugin-files";
+
+const sources = {
+  "agents-skills": ".agents/skills",
+  "codex-skills": ".codex/skills",
+  "claude-skills": ".claude/skills",
+  "codex-hooks": ".codex/hooks.json",
+  "codex-config": ".codex/config.toml",
+  "claude-settings": ".claude/settings.json",
+  "claude-settings-local": ".claude/settings.local.json",
+  "claude-mcp": ".mcp.json",
+} as const satisfies Record<ExtensionSource["source"], string>;
+
+type Source = ExtensionSource["source"];
+type Gap = NonNullable<ExtensionSource["reason"]>;
+type Document = { data?: Record<string, unknown>; gap?: Gap };
+type Names = { names: string[]; gap?: Gap };
+const maxSkillDepth = 3;
+const safeName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}(?![\s\S])/;
+const eventName = /^[A-Z][a-zA-Z0-9]{0,127}(?![\s\S])/;
+
+function readGap(error: unknown): Gap {
+  if (error instanceof LocalReadError && error.kind === "limit") return "EXTENSION_SOURCE_LIMIT";
+  if (error instanceof LocalReadError && error.kind === "unsafe") return "EXTENSION_SOURCE_UNSAFE";
+  return "EXTENSION_SOURCE_UNAVAILABLE";
+}
+
+function readDocument(root: string, path: string, toml: boolean): Document {
+  let bytes: Uint8Array;
+  try {
+    bytes = read(root, path);
+  } catch (error) {
+    return failure(error) === "missing" ? {} : { gap: readGap(error) };
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const value: unknown = toml ? Bun.TOML.parse(text) : JSON.parse(text);
+    const data = object(value);
+    if (data) return { data };
+  } catch {
+    // Parse errors carry no document data.
+  }
+  return { gap: "EXTENSION_SOURCE_INVALID" };
+}
+
+function namesFrom(document: Document, kind: "hook" | "mcp", key: string): Names {
+  if (document.gap) return { names: [], gap: document.gap };
+  if (!document.data || !Object.hasOwn(document.data, key)) return { names: [] };
+  const entries = object(document.data[key]);
+  if (!entries) return { names: [], gap: "EXTENSION_SOURCE_INVALID" };
+  const keys = Object.keys(entries).sort();
+  if (keys.length > maxDirectoryEntries) return { names: [], gap: "EXTENSION_SOURCE_LIMIT" };
+  const names: string[] = [];
+  let gap: Gap | undefined;
+  for (const name of keys) {
+    const value = entries[name];
+    if (kind === "hook") {
+      if (!eventName.test(name) || !Array.isArray(value) || value.some((group: unknown) => !object(group))) {
+        gap = "EXTENSION_SOURCE_INVALID";
+      } else if (value.length > 0) {
+        names.push(name);
+      }
+    } else if (safeName.test(name) && object(value)) {
+      names.push(name);
+    } else {
+      gap = "EXTENSION_SOURCE_INVALID";
+    }
+  }
+  return { names, gap };
+}
+
+function skillNames(root: string, path: string): Names {
+  const names: string[] = [];
+  let gap: Gap | undefined;
+  let inspected = 0;
+  function visit(relativePath: string, depth: number) {
+    const directory = join(path, relativePath);
+    try {
+      if (depth > 0 && regularFileExists(root, join(directory, "SKILL.md"))) {
+        names.push(relativePath);
+        return;
+      }
+      const entries = list(root, directory);
+      if (depth === maxSkillDepth) {
+        if (entries.some((entry) => entry.isDirectory() || entry.isSymbolicLink())) gap ??= "EXTENSION_SOURCE_LIMIT";
+        return;
+      }
+      for (const entry of entries) {
+        if (++inspected > maxDirectoryEntries) {
+          gap ??= "EXTENSION_SOURCE_LIMIT";
+          break;
+        }
+        if (depth === 0 && entry.name === ".trash") continue;
+        if (entry.isSymbolicLink()) {
+          gap ??= "EXTENSION_SOURCE_UNSAFE";
+          continue;
+        }
+        if (!entry.isDirectory()) continue;
+        if (!safeName.test(entry.name) && !(depth === 0 && entry.name === ".system")) {
+          gap ??= "EXTENSION_SOURCE_INVALID";
+          continue;
+        }
+        visit(join(relativePath, entry.name), depth + 1);
+      }
+    } catch (error) {
+      if (depth > 0 || failure(error) !== "missing") gap ??= readGap(error);
+    }
+  }
+  visit("", 0);
+  return { names, gap };
+}
+
+function gated(root: string, path: string): Gap | undefined {
+  try {
+    if (pathExists(root, path)) return "EXTENSION_PROJECT_TRUST_UNCONFIRMED";
+  } catch (error) {
+    return readGap(error);
+  }
+}
+
+export function discoverExtensions(home: string, project: string, displayNames?: Map<string, string>) {
+  const userConfig = readDocument(home, sources["codex-config"], true);
+  const trust = object(object(userConfig.data?.projects)?.[project])?.trust_level === "trusted";
+  const extensionSources: ExtensionSource[] = [];
+  const observations: Observation[] = [];
+  const reasons = new Set<Gap>();
+
+  for (const source of Object.keys(sources) as Source[]) {
+    const { provider, kinds, scopes } = extensionSourceDefinitions[source];
+    const path = sources[source];
+    for (const scope of scopes as readonly ExtensionScope[]) {
+      const root = scope === "user" ? home : project;
+      const trustGate = scope === "project" && provider === "codex" && !trust;
+      const gap = trustGate ? gated(root, path) : undefined;
+      const skills = kinds[0] === "skill";
+      const document = trustGate || skills ? {} : source === "codex-config" && scope === "user"
+        ? userConfig : readDocument(root, path, source === "codex-config");
+
+      for (const kind of kinds as readonly ExtensionKind[]) {
+        const visible = trustGate ? { names: [], gap } : kind === "skill" ? skillNames(root, path)
+          : namesFrom(document, kind, kind === "hook" ? "hooks" : provider === "codex" ? "mcp_servers" : "mcpServers");
+        const coverage = visible.gap ? visible.names.length > 0 ? "partial" : "unknown" : "complete";
+        extensionSources.push({
+          provider, kind, scope, source, coverage, method: "extensions-v1",
+          ...(visible.gap ? { reason: visible.gap } : {}),
+        });
+        if (visible.gap) reasons.add(visible.gap);
+        for (const name of visible.names) {
+          const id = identity("extension", provider, kind, scope, source, name);
+          observations.push({
+            id, provider, kind, scope, source,
+            version: null, revision: null, content: { digest: null, coverage: "unknown" },
+            installed: kind === "skill" ? true : null, enabled: null, loaded: null, verified: null,
+            reasons: ["NO_SESSION_EVIDENCE"],
+          });
+          displayNames?.set(id, kind === "skill" ? basename(name) : name);
+        }
+      }
+    }
+  }
+  return { observations, extensionSources, reasons: [...reasons].sort() };
+}

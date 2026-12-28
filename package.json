@@ -1,0 +1,34 @@
+{
+  "name": "agentenv-check",
+  "version": "0.1.0",
+  "description": "Compare local AI agent environments before and after an update.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Maroco0109/agentenv-check.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Maroco0109/agentenv-check/issues"
+  },
+  "homepage": "https://github.com/Maroco0109/agentenv-check#readme",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "bin": {
+    "agentenv-check": "./dist/agentenv-check.js"
+  },
+  "files": [
+    "dist/agentenv-check.js",
+    "dist/manifest.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "verify:package": "bun scripts/verify-package.ts"
+  }
+}

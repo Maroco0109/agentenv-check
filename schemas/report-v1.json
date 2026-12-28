@@ -1,0 +1,653 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentenv-check.invalid/schemas/report-v1.json",
+  "title": "AgentEnv Check report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "result",
+    "reasons",
+    "scope",
+    "unknown",
+    "data"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "result": {
+      "enum": [
+        "success",
+        "changed",
+        "invalid",
+        "unknown",
+        "conflict"
+      ]
+    },
+    "reasons": {
+      "$ref": "#/$defs/reasons"
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projectId"
+      ],
+      "properties": {
+        "projectId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "unknown": {
+      "$ref": "#/$defs/reasons"
+    },
+    "data": true
+  },
+  "$defs": {
+    "coverage": {
+      "enum": [
+        "complete",
+        "partial",
+        "unknown"
+      ]
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "provider",
+        "kind",
+        "scope",
+        "version",
+        "source",
+        "revision",
+        "content",
+        "installed",
+        "enabled",
+        "loaded",
+        "verified",
+        "reasons"
+      ],
+      "properties": {
+        "logicalId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "provider": {
+          "enum": [
+            "codex",
+            "claude-code",
+            "omx",
+            "omc",
+            "gemini",
+            "hermes"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "runtime",
+            "plugin",
+            "skill",
+            "hook",
+            "mcp"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "user",
+            "project",
+            "local",
+            "managed",
+            "unknown"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "revision": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "sourceTag": {
+          "type": "string",
+          "maxLength": 65,
+          "pattern": "^v(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?![\\s\\S])"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "digest",
+            "coverage"
+          ],
+          "properties": {
+            "digest": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "coverage": {
+              "$ref": "#/$defs/coverage"
+            },
+            "fileSetDigest": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "ruleVersion": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$"
+            },
+            "integrity": {
+              "$ref": "#/$defs/integrityStats"
+            }
+          },
+          "dependentRequired": {
+            "fileSetDigest": ["ruleVersion"],
+            "ruleVersion": ["fileSetDigest"]
+          },
+          "if": { "required": ["fileSetDigest"] },
+          "then": {
+            "properties": {
+              "digest": { "type": "string" },
+              "coverage": { "enum": ["complete", "partial"] }
+            }
+          }
+        },
+        "installed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "loaded": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "verified": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "reasons": {
+          "$ref": "#/$defs/reasons"
+        },
+        "pluginEvidence": {
+          "$ref": "#/$defs/pluginEvidence"
+        },
+        "embeddedOnly": {
+          "const": true
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "provider": { "enum": ["gemini", "hermes"] } } },
+          "then": { "properties": { "kind": { "const": "runtime" } } }
+        },
+        {
+          "if": { "required": ["sourceTag"] },
+          "then": {
+            "properties": {
+              "provider": { "const": "hermes" },
+              "source": { "const": "hermes-project" },
+              "revision": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})(?![\\s\\S])" }
+            }
+          },
+          "else": {
+            "if": { "properties": { "provider": { "const": "hermes" } } },
+            "then": { "properties": { "revision": { "type": "null" } } }
+          }
+        },
+        {
+          "if": { "properties": { "content": { "required": ["integrity"] } } },
+          "then": { "properties": { "kind": { "const": "plugin" } } }
+        },
+        {
+          "if": { "required": ["pluginEvidence"] },
+          "then": {
+            "properties": {
+              "kind": { "const": "plugin" },
+              "provider": { "enum": ["codex", "claude-code"] }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "source": { "enum": ["vendor-list", "vendor-builtin"] } } },
+          "then": {
+            "required": ["pluginEvidence"],
+            "properties": {
+              "pluginEvidence": { "required": ["vendor"], "maxProperties": 1 }
+            }
+          },
+          "else": {
+            "properties": {
+              "pluginEvidence": { "dependentRequired": { "vendor": ["local"] } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "source": { "const": "vendor-builtin" } } },
+          "then": {
+            "properties": {
+              "provider": { "const": "claude-code" },
+              "pluginEvidence": { "properties": { "vendor": { "properties": { "builtin": { "const": true } } } } }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "source": { "const": "vendor-list" } } },
+          "then": {
+            "properties": {
+              "pluginEvidence": { "properties": { "vendor": { "properties": { "builtin": { "const": false } } } } }
+            }
+          }
+        },
+        {
+          "if": { "required": ["embeddedOnly"] },
+          "then": {
+            "properties": {
+              "provider": { "enum": ["codex", "claude-code"] },
+              "kind": { "const": "runtime" },
+              "scope": { "const": "unknown" },
+              "source": { "const": "desktop-embedded" },
+              "version": { "type": "null" },
+              "revision": { "type": "null" },
+              "content": { "const": { "digest": null, "coverage": "unknown" } },
+              "installed": { "const": true },
+              "enabled": { "type": "null" },
+              "loaded": { "type": "null" },
+              "verified": { "type": "null" }
+            }
+          },
+          "else": {
+            "properties": { "source": { "not": { "const": "desktop-embedded" } } }
+          }
+        }
+      ]
+    },
+    "localPluginVersion": {
+      "type": "string",
+      "pattern": "^(?:v?[0-9][0-9.a-zA-Z+-]{0,62}|local|dev)(?![\\s\\S])"
+    },
+    "pluginEvidence": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "dependentRequired": { "local": ["vendor"] },
+      "properties": {
+        "codex": { "$ref": "#/$defs/localPluginVersion" },
+        "root": { "$ref": "#/$defs/localPluginVersion" },
+        "claude": { "$ref": "#/$defs/localPluginVersion" },
+        "index": { "$ref": "#/$defs/localPluginVersion" },
+        "folder": { "$ref": "#/$defs/localPluginVersion" },
+        "local": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "installed"],
+          "properties": {
+            "enabled": { "type": ["boolean", "null"] },
+            "installed": { "type": ["boolean", "null"] }
+          }
+        },
+        "vendor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "enabled", "installed", "builtin"],
+          "properties": {
+            "version": { "anyOf": [{ "$ref": "#/$defs/evidenceVersion" }, { "type": "null" }] },
+            "enabled": { "type": ["boolean", "null"] },
+            "installed": { "type": "boolean" },
+            "builtin": { "type": "boolean" },
+            "scope": { "enum": ["user", "project", "local", "managed"] }
+          }
+        }
+      }
+    },
+    "evidenceVersion": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?![\\s\\S])"
+    },
+    "installation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "method", "reasons"],
+      "properties": {
+        "provider": { "enum": ["codex", "claude-code", "omx", "omc", "gemini", "hermes"] },
+        "method": { "const": "installation-v1" },
+        "executableVersion": { "$ref": "#/$defs/evidenceVersion" },
+        "receiptVersion": { "$ref": "#/$defs/evidenceVersion" },
+        "pending": { "type": "boolean" },
+        "manager": { "const": true },
+        "receiptSource": { "const": "manager" },
+        "pendingSource": { "const": "manager" },
+        "candidateId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "EXECUTABLE_VERSION_UNOBSERVED",
+              "EXECUTABLE_VERSION_UNBOUND",
+              "RECEIPT_VERSION_UNOBSERVED",
+              "INSTALLATION_PENDING_UNOBSERVED",
+              "INSTALLATION_PENDING",
+              "RECEIPT_VERSION_MISMATCH",
+              "PACKAGE_VERSION_MISMATCH",
+              "MANAGER_RECEIPT_UNOBSERVED",
+              "MANAGER_PENDING_UNOBSERVED"
+            ]
+          }
+        }
+      },
+      "dependentRequired": {
+        "receiptSource": ["manager", "receiptVersion"],
+        "pendingSource": ["manager", "pending"]
+      },
+      "if": { "required": ["manager"] },
+      "then": { "properties": { "provider": { "const": "omx" } } },
+      "anyOf": [
+        { "required": ["executableVersion"] },
+        { "required": ["receiptVersion"] },
+        { "required": ["pending"] },
+        { "required": ["manager"] }
+      ]
+    },
+    "extensionSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "kind", "scope", "source", "coverage", "method"],
+      "properties": {
+        "provider": { "enum": ["codex", "claude-code"] },
+        "kind": { "enum": ["skill", "hook", "mcp"] },
+        "scope": { "enum": ["user", "project", "local"] },
+        "source": {
+          "enum": [
+            "agents-skills", "codex-skills", "claude-skills", "codex-hooks", "codex-config",
+            "claude-settings", "claude-settings-local", "claude-mcp"
+          ]
+        },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "method": { "const": "extensions-v1" },
+        "reason": {
+          "enum": [
+            "EXTENSION_SOURCE_UNAVAILABLE", "EXTENSION_SOURCE_INVALID", "EXTENSION_SOURCE_LIMIT",
+            "EXTENSION_SOURCE_UNSAFE", "EXTENSION_PROJECT_TRUST_UNCONFIRMED"
+          ]
+        }
+      },
+      "if": { "properties": { "coverage": { "const": "complete" } } },
+      "then": { "not": { "required": ["reason"] } },
+      "else": { "required": ["reason"] },
+      "oneOf": [
+        {
+          "properties": {
+            "source": { "enum": ["agents-skills", "codex-skills"] }, "provider": { "const": "codex" },
+            "kind": { "const": "skill" }, "scope": { "enum": ["user", "project"] }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "claude-skills" }, "provider": { "const": "claude-code" },
+            "kind": { "const": "skill" }, "scope": { "enum": ["user", "project"] }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "codex-hooks" }, "provider": { "const": "codex" },
+            "kind": { "const": "hook" }, "scope": { "enum": ["user", "project"] }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "codex-config" }, "provider": { "const": "codex" },
+            "kind": { "const": "mcp" }, "scope": { "enum": ["user", "project"] }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "claude-settings" }, "provider": { "const": "claude-code" },
+            "kind": { "enum": ["hook", "mcp"] }, "scope": { "enum": ["user", "project"] }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "claude-settings-local" }, "provider": { "const": "claude-code" },
+            "kind": { "enum": ["hook", "mcp"] }, "scope": { "const": "local" }
+          }
+        },
+        {
+          "properties": {
+            "source": { "const": "claude-mcp" }, "provider": { "const": "claude-code" },
+            "kind": { "const": "mcp" }, "scope": { "const": "project" }
+          }
+        }
+      ]
+    },
+    "candidateId": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "integrityStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspected", "manifestReads", "hashed", "reused", "excluded", "reasons"],
+      "properties": {
+        "inspected": { "type": "integer", "minimum": 0, "maximum": 64 },
+        "manifestReads": { "type": "integer", "minimum": 0, "maximum": 3 },
+        "hashed": { "type": "integer", "minimum": 0, "maximum": 64 },
+        "reused": { "type": "integer", "minimum": 0, "maximum": 64 },
+        "excluded": { "type": "integer", "minimum": 0, "maximum": 16384 },
+        "reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "INTEGRITY_FILE_LIMIT", "INTEGRITY_SCAN_LIMIT", "INTEGRITY_DEPTH_LIMIT", "INTEGRITY_DIRECTORY_LIMIT",
+              "INTEGRITY_LINK_UNSAFE", "INTEGRITY_FILE_CHANGED", "INTEGRITY_READ_FAILED", "INTEGRITY_NO_ELIGIBLE_FILES"
+            ]
+          }
+        }
+      }
+    },
+    "integrityEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "metadata", "digest"],
+      "properties": {
+        "key": { "$ref": "#/$defs/candidateId" },
+        "metadata": { "$ref": "#/$defs/candidateId" },
+        "digest": { "$ref": "#/$defs/candidateId" }
+      }
+    },
+    "desktopApp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "location", "version", "candidateIds", "reasons"],
+      "properties": {
+        "provider": { "enum": ["codex", "claude-code"] },
+        "location": { "enum": ["system", "user"] },
+        "version": { "anyOf": [{ "$ref": "#/$defs/evidenceVersion" }, { "type": "null" }] },
+        "candidateIds": {
+          "type": "array",
+          "maxItems": 2500,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/candidateId" }
+        },
+        "reasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["DESKTOP_VERSION_UNOBSERVED", "DESKTOP_EMBEDDED_CANDIDATE_UNAVAILABLE"] }
+        }
+      }
+    },
+    "executableEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "candidateId", "version"],
+      "properties": {
+        "provider": { "enum": ["codex", "claude-code", "omx", "omc", "gemini", "hermes"] },
+        "candidateId": { "$ref": "#/$defs/candidateId" },
+        "version": { "$ref": "#/$defs/evidenceVersion" }
+      }
+    },
+    "inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projectId",
+        "coverage",
+        "observations",
+        "reasons"
+      ],
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "coverage": {
+          "$ref": "#/$defs/coverage"
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/observation"
+          }
+        },
+        "installations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/installation" }
+        },
+        "vendorProviders": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": { "enum": ["codex", "claude-code"] }
+        },
+        "extensionSources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 17,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/extensionSource" }
+        },
+        "desktopApps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/desktopApp" }
+        },
+        "executables": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/executableEvidence" }
+        },
+        "integrityIndex": {
+          "type": "array",
+          "maxItems": 1024,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/integrityEntry" }
+        },
+        "integrityReasons": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["INTEGRITY_INDEX_LIMIT", "INTEGRITY_INDEX_UNAVAILABLE", "INTEGRITY_INDEX_SNAPSHOT_LIMIT"] }
+        },
+        "reasons": {
+          "$ref": "#/$defs/reasons"
+        }
+      }
+    },
+    "doctor": {
+      "allOf": [
+        {
+          "$ref": "#"
+        },
+        {
+          "properties": {
+            "data": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/inventory"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["inventory", "providerQuery"],
+                  "properties": {
+                    "inventory": {
+                      "$ref": "#/$defs/inventory"
+                    },
+                    "providerQuery": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["provider", "reasons", "observations"],
+                      "properties": {
+                        "provider": {"enum": ["codex", "claude-code"]},
+                        "reasons": {"$ref": "#/$defs/reasons"},
+                        "observations": {
+                          "type": "array",
+                          "items": {"$ref": "#/$defs/observation"}
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

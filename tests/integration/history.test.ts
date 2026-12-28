@@ -1,0 +1,221 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Envelope, IntegrityStats, Inventory, Observation } from "../../src/domain/model";
+import type { Snapshot } from "../../src/storage/snapshots";
+
+const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
+
+interface Comparison {
+  before: { id: string; label: string };
+  after: { id: string; label: string };
+  session?: { before: string; after: string };
+  changes: { before: Observation | null; after: Observation | null; reasons: string[] }[];
+}
+
+function fixture(testCase: (paths: {
+  home: string;
+  project: string;
+  other: string;
+  stateHome: string;
+  run: (args: string[], projectPath?: string, options?: { input?: string; human?: boolean }) => { exit: number | null; report: Envelope; text: string };
+}) => void) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "agentenv-check-history-")));
+  const home = join(root, "test home");
+  const project = join(root, "private project");
+  const other = join(root, "other project");
+  for (const dir of [home, project, other]) mkdirSync(dir);
+  const env = { BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", HOME: home, PATH: "", XDG_STATE_HOME: join(root, "state") };
+  try {
+    testCase({
+      home, project, other, stateHome: env.XDG_STATE_HOME,
+      run(args, projectPath = project, { input, human = false } = {}) {
+        const result = Bun.spawnSync([process.execPath, entry, ...args, "--project", projectPath, ...(human ? [] : ["--json"])], {
+          env, cwd: projectPath, stdout: "pipe", stderr: "pipe", timeout: 5_000,
+          stdin: input === undefined ? "ignore" : Buffer.from(input),
+        });
+        expect(result.stderr.toString()).toBe("");
+        const text = result.stdout.toString();
+        return { exit: result.exitCode, report: (human ? null : JSON.parse(text)) as Envelope, text };
+      },
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function put(path: string, value: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, value);
+}
+
+test("T06 CLI compares same version content and activation against the specified snapshots", () => fixture(({ home, project, run }) => {
+  const pluginName = "private-plugin@private-market";
+  const config = join(home, ".codex/config.toml");
+  const cache = join(home, ".codex/plugins/cache/private-market/private-plugin/local");
+  const readme = join(cache, "skills/sample/SKILL.md");
+  put(config, `[plugins."${pluginName}"]\nenabled = true\n`);
+  put(join(cache, ".codex-plugin/plugin.json"), '{"version":"1.4.0"}');
+  put(readme, "unshareable marker before");
+  const savedBefore = run(["snapshot", "save", "before"]);
+  expect(savedBefore.exit).toBe(3);
+  expect(run(["snapshot", "save", "unchanged"]).exit).toBe(3);
+  put(readme, "unshareable marker after");
+  put(config, `[plugins."${pluginName}"]\nenabled = false\n`);
+  const savedAfter = run(["snapshot", "save", "after"]);
+  expect(savedAfter.exit).toBe(3);
+  const result = run(["diff", "before", "after"]);
+  expect(result.exit).toBe(1);
+  const compared = result.report.data as Comparison;
+  expect(compared.before).toMatchObject({ id: (savedBefore.report.data as { id: string }).id, label: "before" });
+  expect(compared.after).toMatchObject({ id: (savedAfter.report.data as { id: string }).id, label: "after" });
+  const change = compared.changes.find((item) => item.before?.provider === "codex");
+  expect(change?.before?.version).toBe("1.4.0");
+  expect(change?.after?.version).toBe("1.4.0");
+  expect(change?.before?.enabled).toBe(true);
+  expect(change?.after?.enabled).toBe(false);
+  expect(change?.before?.content.digest).not.toBe(change?.after?.content.digest);
+  expect(result.text).not.toContain(project);
+  expect(result.text).not.toContain(pluginName);
+  expect(result.text).not.toContain("unshareable marker");
+  expect(run(["diff", "before", "unchanged"]).report.result).not.toBe("changed");
+}));
+
+test("T07 labels are immutable and history is scoped to the chosen project", () => fixture(({ run, other }) => {
+  const first = run(["snapshot", "save", "before"]);
+  expect(first.exit).toBe(0);
+  const duplicate = run(["snapshot", "save", "before"]);
+  expect(duplicate.exit).toBe(4);
+  expect(run(["snapshot", "list"]).report.data).toEqual([first.report.data]);
+  expect(run(["snapshot", "list"], other).report.data).toEqual([]);
+  expect(run(["snapshot", "save", "after"], other).exit).toBe(0);
+  expect(run(["report", "--from", "before", "--to", "after"]).exit).toBe(2);
+  expect(run(["snapshot", "save", "after"]).exit).toBe(0);
+  const report = run(["report", "--from", "before", "--to", "after"]);
+  expect((report.report.data as Comparison).session).toEqual({ before: "unverified", after: "unverified" });
+  expect(run(["report", "--from", "before", "--from", "after", "--to", "after"]).exit).toBe(2);
+  expect(run(["snapshot", "save", "../escape"]).exit).toBe(2);
+}));
+
+function installedPlugin(home: string) {
+  const cache = join(home, ".claude/plugins/cache/p11-market/p11-private-plugin/1.2.3");
+  const readme = join(cache, "skills/p11-private-skill/SKILL.md");
+  put(readme, "p11-private-aaa");
+  put(join(cache, ".claude-plugin/plugin.json"), '{"name":"p11-private-plugin","version":"1.2.3"}');
+  put(join(home, ".claude/plugins/installed_plugins.json"), JSON.stringify({
+    version: 2, plugins: { "p11-private-plugin@p11-market": [{ scope: "user", version: "1.2.3", installPath: cache }] },
+  }));
+  return readme;
+}
+
+function pluginContent(report: Envelope) {
+  return (report.data as Inventory).observations.find(row => row.kind === "plugin")!.content;
+}
+
+const selfTest = ["probe", "--provider", "claude-code", "--fixture", "self-test", "--snapshot"];
+
+test("P11 cold and warm snapshots keep their fingerprint and probe target while reusing hashes", () => fixture(({ home, project, stateHome, run }) => {
+  installedPlugin(home);
+  const cold = run(["snapshot", "save", "cold", "--integrity-cache"]);
+  expect(cold.exit).toBe(0);
+  expect(cold.report.data).toMatchObject({ integrity: { hashed: 2, reused: 0, manifestReads: 1 } });
+  const records = join(stateHome, "agentenv-check/projects", cold.report.scope.projectId!);
+  const coldPath = join(records, "snapshot-cold.json");
+  const raw = readFileSync(coldPath, "utf8");
+  const saved = JSON.parse(raw) as Snapshot;
+  expect(saved.inventory.integrityIndex).toHaveLength(2);
+  for (const entry of saved.inventory.integrityIndex!) {
+    expect(Object.keys(entry).sort()).toEqual(["digest", "key", "metadata"]);
+    for (const hash of Object.values(entry)) expect(hash).toMatch(/^[a-f0-9]{64}$/);
+  }
+  const original = readdirSync(records).sort();
+  const fresh = pluginContent(run(["doctor"]).report);
+  const reuse = run(["doctor", "--reuse-integrity", "cold"]);
+  expect(reuse.exit).toBe(0);
+  const warm = pluginContent(reuse.report);
+  expect(warm.integrity).toMatchObject({ hashed: 0, reused: 2, manifestReads: 1 });
+  expect(warm).toMatchObject({ digest: fresh.digest, fileSetDigest: fresh.fileSetDigest, coverage: fresh.coverage });
+  expect(fresh.integrity).toMatchObject({ hashed: 2, reused: 0, manifestReads: 1 });
+  expect((reuse.report.data as Inventory).integrityIndex).toBeUndefined();
+  expect(run(["doctor", "--reuse-integrity", "cold"], project, { human: true }).text).toContain("hashed 0 · reused 2");
+  expect(readdirSync(records).sort()).toEqual(original);
+  expect(readFileSync(coldPath, "utf8")).toBe(raw);
+  for (const output of [raw, reuse.text]) {
+    expect(output).not.toContain(home);
+    expect(output).not.toContain("p11-private");
+  }
+
+  const after = run(["snapshot", "save", "warm", "--reuse-integrity", "cold", "--integrity-cache"]);
+  expect(after.exit).toBe(0);
+  expect((after.report.data as { integrity: IntegrityStats }).integrity).toMatchObject({ hashed: 0, reused: 2 });
+  const diff = run(["diff", "cold", "warm"]);
+  expect((diff.report.data as Comparison).changes).toEqual([]);
+  const coldProbe = run([...selfTest, "cold"]);
+  const warmProbe = run([...selfTest, "warm"]);
+  expect([coldProbe.exit, warmProbe.exit]).toEqual([0, 0]);
+  expect((coldProbe.report.data as { target: string }).target).toBe((warmProbe.report.data as { target: string }).target);
+  const history = run(["report", "--from", "cold", "--to", "warm"]);
+  expect(history.report.data).toMatchObject({ changes: [], probes: { groups: [{ status: "same" }] } });
+}));
+
+test("P11 edit after restoring mtime rehashes the edited file and only persists an index on request", () => fixture(({ home, stateHome, run }) => {
+  const file = installedPlugin(home);
+  const before = run(["snapshot", "save", "cold", "--integrity-cache"]);
+  const original = pluginContent(run(["doctor"]).report);
+  const stat = statSync(file);
+  put(file, "p11-private-bbb");
+  utimesSync(file, stat.atime, stat.mtime);
+  const warm = run(["doctor", "--reuse-integrity", "cold"]);
+  const updated = pluginContent(warm.report);
+  expect(updated.integrity).toMatchObject({ hashed: 1, reused: 1 });
+  expect(updated.digest).not.toBe(original.digest);
+  expect(updated.fileSetDigest).toBe(original.fileSetDigest);
+  const saved = run(["snapshot", "save", "new", "--reuse-integrity", "cold"]);
+  expect(saved.exit).toBe(0);
+  const records = join(stateHome, "agentenv-check/projects", before.report.scope.projectId!);
+  const newSnapshot = JSON.parse(readFileSync(join(records, "snapshot-new.json"), "utf8")) as Snapshot;
+  expect(newSnapshot.inventory.integrityIndex).toBeUndefined();
+  const diff = run(["diff", "cold", "new"]);
+  expect(diff.exit).toBe(1);
+  expect(diff.report.reasons).toContain("CONTENT_CHANGED");
+}));
+
+test("P11 cache labels are scoped and invalid inputs remain distinct from a full-scan fallback", () => fixture(({ home, other, project, stateHome, run }) => {
+  installedPlugin(home);
+  const before = run(["snapshot", "save", "no-index"]);
+  expect(before.exit).toBe(0);
+  const records = join(stateHome, "agentenv-check/projects", before.report.scope.projectId!);
+  const validPath = join(records, "snapshot-no-index.json");
+  const raw = readFileSync(validPath, "utf8");
+  const fallback = run(["doctor", "--reuse-integrity", "no-index"]);
+  expect(fallback.exit).toBe(0);
+  expect(fallback.report.reasons).toContain("INTEGRITY_INDEX_UNAVAILABLE");
+  expect(pluginContent(fallback.report).integrity).toMatchObject({ hashed: 2, reused: 0 });
+  expect(readFileSync(validPath, "utf8")).toBe(raw);
+  const corrupt = join(records, "snapshot-corrupt.json");
+  writeFileSync(corrupt, '{"p11-private":', { mode: 0o600 });
+  for (const [label, selected] of [["missing", project], ["corrupt", project], ["no-index", other]]) {
+    const doctor = run(["doctor", "--reuse-integrity", label!], selected);
+    expect(doctor.exit).toBe(2);
+    expect(doctor.report.reasons).toEqual(["SNAPSHOT_UNAVAILABLE"]);
+    expect(doctor.text).not.toContain("p11-private");
+    const save = run(["snapshot", "save", "blocked", "--reuse-integrity", label!], selected);
+    expect(save.exit).toBe(2);
+    expect(save.report.reasons).toEqual(["SNAPSHOT_UNAVAILABLE"]);
+  }
+  expect(readdirSync(records).sort()).toEqual(["snapshot-corrupt.json", "snapshot-no-index.json"]);
+  for (const args of [
+    ["doctor", "--reuse-integrity"], ["doctor", "--integrity-cache"],
+    ["doctor", "--verify", "--reuse-integrity", "no-index"], ["doctor", "--profile", "--reuse-integrity", "no-index"],
+    ["snapshot", "list", "--reuse-integrity", "no-index"],
+    ["snapshot", "save", "bad", "--integrity-cache", "--integrity-cache"],
+  ]) expect(run(args).report.reasons).toEqual(["INVALID_ARGUMENTS"]);
+  const combined = run(["doctor", "--reuse-integrity", "no-index", "--evidence-stdin", "--harnessctl-readonly"], project, {
+    input: JSON.stringify({ schemaVersion: 1, installations: [{ provider: "omx", executableVersion: "0.31.7" }] }),
+  });
+  expect(combined.exit).toBe(3);
+  expect(combined.report.data).toMatchObject({ installations: [{ provider: "omx", executableVersion: "0.31.7", manager: true }] });
+  expect(pluginContent(combined.report).integrity).toMatchObject({ hashed: 2, reused: 0 });
+}));
