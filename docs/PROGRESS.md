@@ -4,7 +4,7 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-28 · Simple first run
 
-Branch `feat/simple-first-run`. No related issue. This is step 4 of the [plan](PLAN.md).
+[PR #6](https://github.com/Maroco0109/agentenv-check/pull/6), branch `feat/simple-first-run`. No related issue. This is step 4 of the [plan](PLAN.md).
 
 **Changed**
 
