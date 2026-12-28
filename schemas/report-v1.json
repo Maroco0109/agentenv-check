@@ -475,11 +475,11 @@
       "additionalProperties": false,
       "required": ["inspected", "manifestReads", "hashed", "reused", "excluded", "reasons"],
       "properties": {
-        "inspected": { "type": "integer", "minimum": 0, "maximum": 64 },
+        "inspected": { "type": "integer", "minimum": 0, "maximum": 4096 },
         "manifestReads": { "type": "integer", "minimum": 0, "maximum": 3 },
-        "hashed": { "type": "integer", "minimum": 0, "maximum": 64 },
-        "reused": { "type": "integer", "minimum": 0, "maximum": 64 },
-        "excluded": { "type": "integer", "minimum": 0, "maximum": 16384 },
+        "hashed": { "type": "integer", "minimum": 0, "maximum": 4096 },
+        "reused": { "type": "integer", "minimum": 0, "maximum": 4096 },
+        "excluded": { "type": "integer", "minimum": 0, "maximum": 4194304 },
         "reasons": {
           "type": "array",
           "uniqueItems": true,

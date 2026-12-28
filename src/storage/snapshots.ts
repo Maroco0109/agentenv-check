@@ -5,7 +5,7 @@ import {
   desktopAppReasons, digest, extensionSourceDefinitions, extensionSourceKey, extensionSourceReasons,
   installationReasons, integrityIndexReasons, integrityStatReasons, isEvidenceVersion, isExtensionKind,
   isLocalPluginVersion, isManagedProvider, isPathRuntime, isSourceTag, managedProviderIds, maxExecutableEvidence,
-  maxIntegrityBytes, maxIntegrityEntries,
+  maxFingerprintDirectoryEntries, maxFingerprintEntries, maxIntegrityBytes, maxIntegrityEntries,
 } from "../domain/model";
 import type {
   DesktopApp, ExecutableEvidence, ExtensionSource, InstallationObservation, Inventory, Observation, PluginEvidence, ProviderId,
@@ -71,9 +71,9 @@ function boundedCount(value: unknown, limit: number): value is number {
 
 function validIntegrityStats(value: unknown): boolean {
   return exact(value, ["inspected", "manifestReads", "hashed", "reused", "excluded", "reasons"])
-    && boundedCount(value.inspected, 64) && boundedCount(value.manifestReads, 3)
-    && boundedCount(value.hashed, 64) && boundedCount(value.reused, 64)
-    && value.hashed + value.reused <= value.inspected && boundedCount(value.excluded, 64 * 256)
+    && boundedCount(value.inspected, maxFingerprintEntries) && boundedCount(value.manifestReads, 3)
+    && boundedCount(value.hashed, maxFingerprintEntries) && boundedCount(value.reused, maxFingerprintEntries)
+    && value.hashed + value.reused <= value.inspected && boundedCount(value.excluded, maxFingerprintEntries * maxFingerprintDirectoryEntries)
     && enumReasons(value.reasons, integrityStatReasons);
 }
 

@@ -4,14 +4,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover } from "../../src/discovery/inventory";
-import { identity, maxIntegrityEntries } from "../../src/domain/model";
+import { compareSnapshots } from "../../src/domain/compare";
+import { identity, maxFingerprintDirectoryEntries, maxFingerprintEntries, maxIntegrityEntries } from "../../src/domain/model";
 import { createIntegrityCache } from "../../src/providers/integrity-cache";
 import { fingerprint, metadata } from "../../src/providers/plugin-files";
+import { readSnapshot, saveSnapshot } from "../../src/storage/snapshots";
 
 const payload = ".codex/plugins/cache/market/example/local";
 const manifest = ".codex-plugin/plugin.json";
 const canary = "integrity-private-canary";
 const pluginId = identity("fixture-plugin");
+const nested = (depth: number) => Array.from({ length: depth }, (_, level) => `d${level}`).join("/");
 const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
 
 function fixture(run: (root: string, put: (path: string, data?: string | Uint8Array) => string) => void) {
@@ -45,7 +48,7 @@ test("P11 doctor and snapshot save return unknown for an interrupted otherwise c
     return { exit: output.exitCode, report: JSON.parse(output.stdout.toString()) };
   }
   expect(run(["doctor"])).toMatchObject({ exit: 0, report: { data: { coverage: "complete" } } });
-  put(join(relative, "skills/a/b/c/d/SKILL.md"));
+  put(join(relative, "skills", nested(13), "SKILL.md"));
   expect(run(["doctor"])).toMatchObject({
     exit: 3, report: { result: "unknown", reasons: ["INTEGRITY_DEPTH_LIMIT"], data: { coverage: "complete", observations: [{
       content: { digest: null, integrity: { reasons: ["INTEGRITY_DEPTH_LIMIT"] } },
@@ -105,30 +108,39 @@ test("P11 warm scans revalidate files and reuse every matching hash without read
 
 test("P11 observes exact file size, traversal, depth, and directory boundaries", () => fixture((home, put) => {
   const read = () => fingerprint(home, "plugin", { pluginId });
-  const file = put("plugin/scripts/bounded.sh", new Uint8Array(256 * 1024));
+  const file = put("plugin/scripts/bounded.sh", new Uint8Array(4 * 1024 * 1024));
   expect(read()).toMatchObject({ coverage: "partial", integrity: { hashed: 1, reasons: [] } });
-  writeFileSync(file, new Uint8Array(256 * 1024 + 1));
+  writeFileSync(file, new Uint8Array(4 * 1024 * 1024 + 1));
   expect(read()).toMatchObject({ digest: null, coverage: "unknown", integrity: {
     excluded: 1, hashed: 0, reasons: ["INTEGRITY_FILE_LIMIT", "INTEGRITY_NO_ELIGIBLE_FILES"],
   } });
   rmSync(file);
-  for (let idx = 0; idx < 56; idx++) put(`plugin/scripts/f-${idx}.md`);
-  expect(read()).toMatchObject({ coverage: "partial", integrity: { inspected: 64, hashed: 56, reasons: [] } });
-  put("plugin/scripts/f-56.md");
+  // Three manifests, five component folders, and four nested folders share the entry limit with the files.
+  const eligible = maxFingerprintEntries - 12;
+  for (let idx = 0; idx < eligible; idx++) put(`plugin/scripts/d-${idx % 4}/f-${idx}.md`, "");
+  expect(read()).toMatchObject({ coverage: "partial", integrity: { inspected: maxFingerprintEntries, hashed: eligible, reasons: [] } });
+  put("plugin/scripts/d-3/z.md");
   expect(read()).toMatchObject({ digest: null, coverage: "unknown", integrity: {
-    inspected: 64, hashed: 56, reasons: ["INTEGRITY_SCAN_LIMIT"],
+    inspected: maxFingerprintEntries, hashed: eligible, reasons: ["INTEGRITY_SCAN_LIMIT"],
   } });
   rmSync(join(home, "plugin/scripts"), { recursive: true });
-  put("plugin/skills/a/b/c/SKILL.md");
+  for (let idx = 0; idx < 8; idx++) put(`plugin/scripts/large-${idx}.js`, new Uint8Array(4 * 1024 * 1024));
+  expect(read()).toMatchObject({ coverage: "partial", integrity: { hashed: 8, reasons: [] } });
+  put("plugin/scripts/z-0.js", "x");
+  put("plugin/scripts/z-1.js", "x");
+  expect(read()).toMatchObject({ digest: null, integrity: { hashed: 9, reasons: ["INTEGRITY_SCAN_LIMIT"] } });
+  rmSync(join(home, "plugin/scripts"), { recursive: true });
+  put(join("plugin/skills", nested(12), "SKILL.md"));
   expect(read()).toMatchObject({ coverage: "partial", integrity: { hashed: 1, reasons: [] } });
-  put("plugin/skills/a/b/c/d/SKILL.md");
+  put(join("plugin/skills", nested(13), "SKILL.md"));
   expect(read()).toMatchObject({ digest: null, coverage: "unknown", integrity: { reasons: ["INTEGRITY_DEPTH_LIMIT"] } });
   rmSync(join(home, "plugin/skills"), { recursive: true });
 
   put("plugin/skills/eligible.md");
-  for (let idx = 0; idx < 255; idx++) put(`plugin/skills/excluded-${idx}.txt`);
-  expect(read()).toMatchObject({ coverage: "partial", integrity: { hashed: 1, excluded: 255, reasons: [] } });
-  put("plugin/skills/excluded-255.txt");
+  const others = maxFingerprintDirectoryEntries - 1;
+  for (let idx = 0; idx < others; idx++) put(`plugin/skills/excluded-${idx}.txt`);
+  expect(read()).toMatchObject({ coverage: "partial", integrity: { hashed: 1, excluded: others, reasons: [] } });
+  put(`plugin/skills/excluded-${others}.txt`);
   expect(read()).toMatchObject({ digest: null, coverage: "unknown", integrity: {
     reasons: ["INTEGRITY_DIRECTORY_LIMIT", "INTEGRITY_NO_ELIGIBLE_FILES"],
   } });
@@ -177,3 +189,16 @@ test("P11 bounds the accumulated cache without truncating semantic fingerprints"
   expect(index.index!.size).toBe(1024);
   expect([...index.reasons]).toEqual(["INTEGRITY_INDEX_LIMIT"]);
 });
+
+test("a changed skill is reported for a plugin with hundreds of skills", () => fixture((home, put) => {
+  put(".codex/config.toml", '[plugins."example@market"]\nenabled = true\n');
+  put(join(payload, manifest), '{"name":"example","version":"1.0.0"}');
+  for (let idx = 0; idx < 300; idx++) put(join(payload, `skills/skill-${idx}/SKILL.md`));
+  const state = { home, stateHome: join(home, "state") };
+  const save = (label: string) => saveSnapshot(label, discover(home, { home, path: "" }), state);
+  const before = save("before");
+  put(join(payload, "skills/skill-299/SKILL.md"), "changed");
+  expect(compareSnapshots(before, save("after")).reasons).toEqual(["CONTENT_CHANGED"]);
+  expect(readSnapshot("after", before.inventory.projectId, state).inventory.observations[0]!.content.integrity)
+    .toMatchObject({ hashed: 301, reasons: [] });
+}));

@@ -1,10 +1,13 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, opendirSync, readSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
-import { digest, identity } from "../domain/model";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { digest, identity, maxFingerprintDirectoryEntries, maxFingerprintEntries } from "../domain/model";
 import type { IntegrityEntry, IntegrityStats, Observation } from "../domain/model";
 import type { IntegrityCache } from "./integrity-cache";
 
 const maxFile = 256 * 1024;
+const maxFingerprintFile = 4 * 1024 * 1024;
+const maxFingerprintBytes = 32 * 1024 * 1024;
+const maxFingerprintDepth = 12;
 export const maxDirectoryEntries = 256;
 type Access = "missing" | "unavailable";
 
@@ -61,12 +64,12 @@ function metadataIdentity(stat: FileIdentity): string {
   return identity(String(stat.dev), String(stat.ino), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs));
 }
 
-function withReadableFile<T>(root: string, name: string, inspect: (fd: number, stat: FileIdentity) => T): T {
+function withReadableFile<T>(root: string, name: string, inspect: (fd: number, stat: FileIdentity) => T, limit = maxFile): T {
   const path = checkedPath(root, name);
   try {
     const initial = statFile(path);
     if (!initial.isFile() || initial.nlink !== 1n) throw new LocalReadError("unsafe");
-    if (initial.size > BigInt(maxFile)) throw new LocalReadError("limit");
+    if (initial.size > BigInt(limit)) throw new LocalReadError("limit");
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const same = (other: typeof initial) => other.isFile() && other.nlink === 1n && sameIdentity(initial, other);
@@ -114,12 +117,12 @@ export function read(root: string, name: string, observed?: (stamp: string) => v
   return result.bytes;
 }
 
-export function list(root: string, name: string) {
+export function list(root: string, name: string, limit = maxDirectoryEntries) {
   const dir = opendirSync(checkedPath(root, name));
   const entries = [];
   try {
     for (let entry = dir.readSync(); entry !== null; entry = dir.readSync()) {
-      if (entries.length >= maxDirectoryEntries) throw new LocalReadError("limit");
+      if (entries.length >= limit) throw new LocalReadError("limit");
       entries.push(entry);
     }
   } finally {
@@ -173,6 +176,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
   const reasons = new Set<string>();
   const integrity: IntegrityStats = { inspected: 0, hashed: 0, reused: 0, excluded: 0, reasons: [],
     manifestReads: options.manifestStamps?.size ?? 0 };
+  let bytes = 0;
   let exhausted = false;
   let incomplete = false;
 
@@ -183,7 +187,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
   }
 
   function inspect() {
-    if (integrity.inspected < 64) {
+    if (integrity.inspected < maxFingerprintEntries && bytes <= maxFingerprintBytes) {
       integrity.inspected++;
       return true;
     }
@@ -198,6 +202,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
     try {
       // A hit still opens and revalidates the file; it skips reading its contents.
       const result = withReadableFile(root, join(name, file), (fd, stat) => {
+        bytes += Number(stat.size);
         const canCache = options.cache && (options.cache.reuse.size > 0 || options.cache.index !== undefined);
         const key = canCache ? identity(ruleVersion, options.pluginId, digest(file)) : undefined;
         const metadata = manifestStamp !== undefined || key ? metadataIdentity(stat) : undefined;
@@ -209,7 +214,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
         const fileDigest = digest(readBytes(fd, Number(stat.size)));
         const entry = key && metadata ? { key, metadata, digest: fileDigest } : undefined;
         return { digest: fileDigest, entry, reused: false };
-      });
+      }, maxFingerprintFile);
       files.push([file, result.digest]);
       if (options.cache?.index && result.entry) recorded.push(result.entry);
       if (result.reused) integrity.reused++;
@@ -225,7 +230,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
 
   function visit(dir: string, depth: number) {
     if (!inspect()) return;
-    if (depth > 3) {
+    if (depth > maxFingerprintDepth) {
       exclude("INTEGRITY_DEPTH_LIMIT");
       return;
     }
@@ -234,7 +239,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
     try {
       const before = statFile(checkedPath(root, path));
       listed = true;
-      for (const entry of list(root, path)) {
+      for (const entry of list(root, path, maxFingerprintDirectoryEntries)) {
         if (exhausted) break;
         if (!componentName.test(entry.name) ||
             /(?:^|[._-])(?:auth|credentials?|secrets?|tokens?|keys?|env)(?:[._-]|$)/i.test(entry.name)) {

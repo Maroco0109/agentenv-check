@@ -116,6 +116,9 @@ export function isLocalPluginVersion(value: unknown): value is string {
   return typeof value === "string" && /^(?:v?\d[\d.a-zA-Z+-]{0,62}|local|dev|unknown)(?![\s\S])/.test(value);
 }
 
+/** Bounds for one plugin fingerprint. A plugin beyond any of them has no fingerprint. */
+export const maxFingerprintEntries = 4096;
+export const maxFingerprintDirectoryEntries = 1024;
 export const maxIntegrityEntries = 1024;
 export const maxIntegrityBytes = 384 * 1024;
 export const integrityStatReasons = [
