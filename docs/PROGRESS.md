@@ -4,7 +4,7 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-28 · Readable comparisons
 
-Branch `feat/readable-diff`. No related issue. The [plan](PLAN.md) for an installable release was added in the same change.
+Pull request [#3](https://github.com/Maroco0109/agentenv-check/pull/3), branch `feat/readable-diff`. No related issue. The [plan](PLAN.md) for an installable release was added in the same change.
 
 **Changed**
 
