@@ -42,9 +42,19 @@ export interface ExtensionSource {
   scope: ExtensionScope;
   source: keyof typeof extensionSourceDefinitions;
   coverage: Coverage;
-  method: "extensions-v1";
+  method: "extensions-v1" | "extensions-v2";
   reason?: (typeof extensionSourceReasons)[number];
+  /** Hashed skill locations that could not be read, recorded only when every gap has a known location. */
+  unresolved?: string[];
 }
+
+/** Version 2 covers .mcp.json files in parent directories, and skills nested below another skill. */
+export function extensionMethods(source: ExtensionSource["source"]): readonly ExtensionSource["method"][] {
+  const { kinds } = extensionSourceDefinitions[source];
+  return source === "claude-mcp" || kinds[0] === "skill" ? ["extensions-v2", "extensions-v1"] : ["extensions-v1"];
+}
+
+export const maxUnresolvedSkills = 256;
 
 export function isExtensionKind(kind: Observation["kind"]): kind is ExtensionKind {
   return kind === "skill" || kind === "hook" || kind === "mcp";

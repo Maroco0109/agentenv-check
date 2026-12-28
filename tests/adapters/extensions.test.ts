@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory } from "../../src/domain/model";
 import { discoverExtensions } from "../../src/providers/extensions";
+import { readSnapshot, saveSnapshot } from "../../src/storage/snapshots";
 
 const entry = fileURLToPath(new URL("../../src/cli/main.ts", import.meta.url));
 const secret = "extension-private-canary";
@@ -251,4 +252,154 @@ test("Claude local MCP servers follow the enclosing repository and the main chec
   rmSync(join(other, ".git"));
   symlinkSync(join(project, ".git"), join(other, ".git"));
   expect(local(other)).toEqual([2, "complete", undefined]);
+}));
+
+test("Claude project MCP servers include every parent directory", () => fixture(({ home, project, state, put, cli }) => {
+  const nested = join(project, "packages/app");
+  mkdirSync(nested, { recursive: true });
+  const above = dirname(project);
+  const servers = (...names: string[]) => ({ mcpServers: Object.fromEntries(names.map((name) => [name, { command: secret }])) });
+  const observed = () => {
+    const names = new Map<string, string>();
+    const { observations, extensionSources } = discoverExtensions(home, nested, names);
+    const source = extensionSources.find((row) => row.source === "claude-mcp");
+    return [observations.filter((row) => row.source === "claude-mcp").map((row) => names.get(row.id)), source?.coverage, source?.reason];
+  };
+  expect(observed()).toEqual([[], "complete", undefined]);
+  put(nested, ".mcp.json", servers("near", "shared"));
+  put(project, ".mcp.json", servers("root", "shared"));
+  put(above, ".mcp.json", servers("above"));
+  expect(observed()).toEqual([["above", "near", "root", "shared"], "complete", undefined]);
+  put(project, ".mcp.json", "{");
+  expect(observed()).toEqual([["above", "near", "shared"], "partial", "EXTENSION_SOURCE_INVALID"]);
+  rmSync(join(project, ".mcp.json"));
+  rmSync(join(nested, ".mcp.json"));
+
+  expect(cli(["snapshot", "save", "one"]).exit).toBe(0);
+  put(above, ".mcp.json", servers("above", "second"));
+  expect(cli(["snapshot", "save", "two"]).exit).toBe(0);
+  expect(cli(["diff", "one", "two"]).exit).toBe(1);
+
+  // A record that covered only the selected directory cannot show that a parent server is new.
+  const projects = join(state, "agentenv-check/projects");
+  const options = { home, stateHome: state };
+  const inventory = readSnapshot("two", readdirSync(projects)[0]!, options).inventory;
+  const older: Inventory = {
+    ...inventory, observations: inventory.observations.filter((row) => row.source !== "claude-mcp"),
+    extensionSources: inventory.extensionSources!.map((row) => row.source === "claude-mcp" ? { ...row, method: "extensions-v1" } : row),
+  };
+  saveSnapshot("older", older, options);
+  const diff = cli(["diff", "older", "two"]);
+  expect(diff.exit).toBe(3);
+  expect(JSON.parse(diff.output)).toMatchObject({ unknown: ["EXTENSION_SOURCE_NOT_COMPARABLE"], data: { changes: [] } });
+}));
+
+test("unread skill locations block only what they could hide", () => fixture(({ home, state, put, cli }) => {
+  const target = join(home, "elsewhere");
+  put(target, "SKILL.md", secret);
+  put(home, ".claude/skills/kept/SKILL.md", secret);
+  put(home, `.claude/skills/.${secret}/notes.md`, secret);
+  symlinkSync(target, join(home, ".claude/skills/linked"));
+  const save = (label: string) => {
+    const result = cli(["snapshot", "save", label]);
+    expect(result.exit).toBe(3);
+    expect(result.output).not.toContain(secret);
+  };
+  const diff = (from: string, to: string) => {
+    const result = cli(["diff", from, to]);
+    const { data, unknown } = JSON.parse(result.output);
+    return [result.exit, data.changes.map((row: { reasons: string[] }) => row.reasons[0]), unknown];
+  };
+  save("base");
+  put(home, ".claude/skills/added/SKILL.md", secret);
+  save("added");
+  expect(diff("base", "added")).toEqual([1, ["OBSERVATION_ADDED"], ["EXTENSION_SOURCE_PARTIALLY_OBSERVED"]]);
+  expect(diff("added", "base")).toEqual([1, ["OBSERVATION_REMOVED"], ["EXTENSION_SOURCE_PARTIALLY_OBSERVED"]]);
+  expect(diff("base", "base")).toEqual([3, [], ["EXTENSION_SOURCE_PARTIALLY_OBSERVED"]]);
+
+  // A skill replaced by a link may still exist behind it.
+  rmSync(join(home, ".claude/skills/added"), { recursive: true });
+  symlinkSync(target, join(home, ".claude/skills/added"));
+  save("replaced");
+  expect(diff("added", "replaced")).toEqual([3, [], ["EXTENSION_SOURCE_NOT_COMPARABLE"]]);
+
+  // A limit without a known location never allows a comparison.
+  for (let index = 0; index < 256; index++) mkdirSync(join(home, `.claude/skills/empty-${index}`));
+  const row = discoverExtensions(home, home).extensionSources.find((item) => item.source === "claude-skills");
+  expect(row?.reason).toBeDefined();
+  expect(row?.unresolved).toBeUndefined();
+
+  const projects = join(state, "agentenv-check/projects");
+  const options = { home, stateHome: state };
+  const inventory = readSnapshot("base", readdirSync(projects)[0]!, options).inventory;
+  const source = inventory.extensionSources!.find((item) => item.unresolved)!;
+  expect(source.unresolved).toHaveLength(2);
+  for (const change of [
+    { unresolved: [] }, { unresolved: [secret] }, { unresolved: source.unresolved!.toReversed() },
+    { coverage: "complete" as const, reason: undefined }, { method: "extensions-v1" as const },
+  ]) {
+    const extensionSources = inventory.extensionSources!.map((item) => item === source ? { ...item, ...change } : item);
+    expect(() => saveSnapshot("invalid", { ...inventory, extensionSources }, options)).toThrow("INVALID_SNAPSHOT_INVENTORY");
+  }
+}));
+
+test("a skill above other skills never makes them look added or removed", () => fixture(({ home, project, state, put, cli }) => {
+  const target = join(home, "elsewhere");
+  put(target, "SKILL.md", secret);
+  put(home, ".claude/skills/group/x/SKILL.md", secret);
+  put(home, ".claude/skills/group/_drafts/notes.md", secret);
+  const changes = (from: string, to: string) => {
+    const result = cli(["diff", from, to]);
+    return [result.exit, JSON.parse(result.output).data.changes.map((row: { reasons: string[] }) => row.reasons[0])];
+  };
+  const parent = join(home, ".claude/skills/group/SKILL.md");
+  const compare = (name: string) => {
+    cli(["snapshot", "save", `${name}-without`]);
+    put(home, ".claude/skills/group/SKILL.md", secret);
+    cli(["snapshot", "save", `${name}-with`]);
+    rmSync(parent);
+    return [changes(`${name}-without`, `${name}-with`), changes(`${name}-with`, `${name}-without`)];
+  };
+  // The unsupported folder name is a gap only while no skill sits above it, so this pair stays unresolved.
+  expect(compare("named")).toEqual([[3, []], [3, []]]);
+  rmSync(join(home, ".claude/skills/group/_drafts"), { recursive: true });
+  expect(compare("complete")).toEqual([[1, ["OBSERVATION_ADDED"]], [1, ["OBSERVATION_REMOVED"]]]);
+  symlinkSync(target, join(home, ".claude/skills/linked"));
+  expect(compare("linked")).toEqual([[1, ["OBSERVATION_ADDED"]], [1, ["OBSERVATION_REMOVED"]]]);
+  rmSync(join(home, ".claude/skills/linked"));
+
+  put(home, ".claude/skills/group/SKILL.md", secret);
+  const observed = () => {
+    const names = new Map<string, string>();
+    const { observations, extensionSources } = discoverExtensions(home, project, names);
+    const source = extensionSources.find((row) => row.source === "claude-skills" && row.scope === "user")!;
+    return {
+      names: observations.filter((row) => row.source === "claude-skills").map((row) => names.get(row.id)).sort(),
+      coverage: source.coverage, reason: source.reason, unresolved: source.unresolved?.length,
+    };
+  };
+  const complete = { names: ["group", "x"], coverage: "complete" as const, reason: undefined, unresolved: undefined };
+  // Ordinary skill contents are not gaps, whatever their folder names and depth.
+  put(home, ".claude/skills/group/__cache__/a/b/c/d/e/data.txt", secret);
+  expect(observed()).toEqual(complete);
+  put(home, ".claude/skills/group/a/b/c/d/deep/SKILL.md", secret);
+  expect(observed()).toEqual({ ...complete, names: ["deep", "group", "x"] });
+  put(home, ".claude/skills/group/__cache__/SKILL.md", secret);
+  expect(observed()).toEqual({ names: ["deep", "group", "x"], coverage: "partial", reason: "EXTENSION_SOURCE_INVALID", unresolved: 1 });
+  rmSync(join(home, ".claude/skills/group/__cache__"), { recursive: true });
+
+  // Beyond the nested limit, only the parent is listed and its contents are one unread location.
+  for (let index = 0; index < 64; index++) put(home, `.claude/skills/group/many/s${index}/SKILL.md`, secret);
+  expect(observed()).toEqual({ names: ["group"], coverage: "partial", reason: "EXTENSION_SOURCE_LIMIT", unresolved: 1 });
+
+  // Earlier records did not look below a skill.
+  rmSync(join(home, ".claude/skills/group/many"), { recursive: true });
+  cli(["snapshot", "save", "current"]);
+  const options = { home, stateHome: state };
+  const inventory = readSnapshot("current", readdirSync(join(state, "agentenv-check/projects"))[0]!, options).inventory;
+  saveSnapshot("older", {
+    ...inventory, observations: inventory.observations.filter((row) => row.source !== "claude-skills"),
+    extensionSources: inventory.extensionSources!.map((row) => row.source === "claude-skills" ? { ...row, method: "extensions-v1" } : row),
+  }, options);
+  expect(changes("older", "current")).toEqual([3, []]);
 }));
