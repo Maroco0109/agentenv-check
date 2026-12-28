@@ -1,9 +1,8 @@
-import { realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { identity, isLocalPluginVersion } from "../domain/model";
 import type { Evidence, Inventory, Observation } from "../domain/model";
 import type { IntegrityCache } from "./integrity-cache";
-import { failure, fingerprint, inside, list, metadata, object, pluginManifests } from "./plugin-files";
+import { failure, fingerprint, inside, list, metadata, object, pluginManifests, sameProject } from "./plugin-files";
 import { pluginComponent, pluginIdentifier, vendorPluginClaims, vendorPluginProviders } from "./vendor-plugins";
 
 type PluginProvider = "codex" | "claude-code";
@@ -141,18 +140,30 @@ function codex(home: string, project: string, scan: Scan, displayNames?: Display
     }
   }
   if (collected.size > 256) scan.reasons.push("CODEX_PLUGIN_LIMIT");
+  // Links are not followed, so a linked folder may hold plugins that the scan does not list.
+  function cachedFolders(path: string): string[] {
+    const entries = list(home, path).filter(entry => pluginComponent.test(entry.name));
+    if (entries.some(entry => entry.isSymbolicLink())) scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
+    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
+  }
+  let markets: string[] = [];
   try {
-    for (const market of list(home, codexCache)) {
-      if (!market.isDirectory() || !pluginComponent.test(market.name)) continue;
-      for (const entry of list(home, join(codexCache, market.name))) {
-        if (!entry.isDirectory() || !pluginComponent.test(entry.name)) continue;
-        const key = entry.name + "@" + market.name;
+    markets = cachedFolders(codexCache);
+  } catch (error) {
+    if (failure(error) !== "missing") scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
+  }
+  for (const market of markets) {
+    try {
+      for (const name of cachedFolders(join(codexCache, market))) {
+        const key = name + "@" + market;
         if (!collected.has(key)) collected.set(key, new Map([["unknown", null]]));
         if (collected.size > 256) throw new Error("Plugin limit");
       }
+    } catch {
+      // The marketplace was just listed, so even a missing folder means the scan is incomplete.
+      scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
+      if (collected.size > 256) break;
     }
-  } catch (error) {
-    if (failure(error) !== "missing") scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
   }
   for (const [key, scopes] of [...collected].slice(0, 256)) {
     for (const [scope, enabled] of scopes) {
@@ -168,12 +179,6 @@ function codex(home: string, project: string, scan: Scan, displayNames?: Display
       scan.observations.push(item);
     }
   }
-}
-
-function sameProject(raw: unknown, project: string) {
-  if (typeof raw !== "string" || !isAbsolute(raw)) return false;
-  try { return realpathSync(raw) === project; }
-  catch { return resolve(raw) === project; }
 }
 
 function claude(home: string, project: string, scan: Scan, displayNames?: DisplayNames, cache?: IntegrityCache) {

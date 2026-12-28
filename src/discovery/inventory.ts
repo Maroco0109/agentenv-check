@@ -109,7 +109,12 @@ export function discover(project: string, options: DiscoveryOptions = {}): Inven
   const runtimePaths = new Map<string, Observation[]>();
   const evidence = new Map(options.evidence?.installations?.map(row => [row.provider, row]));
   const reasons = new Set<string>();
-  const searchPath = options.path ?? process.env.PATH ?? "";
+  const configuredPath = options.path ?? process.env.PATH;
+  const searchPath = configuredPath ?? "";
+  // A shell also searches relative and empty entries, or a default path when PATH is unset. The scan skips them.
+  if (configuredPath === undefined || (searchPath !== "" && !searchPath.split(delimiter).every(isAbsolute))) {
+    reasons.add("PATH_ENTRY_UNOBSERVED");
+  }
 
   for (const [provider, command] of Object.entries(providerCommands) as [ProviderId, string][]) {
     const scan = runtimeCandidates(command, searchPath);
@@ -199,7 +204,7 @@ export function discover(project: string, options: DiscoveryOptions = {}): Inven
   const extensions = discoverExtensions(home, canonical, options.displayNames);
   for (const reason of extensions.reasons) reasons.add(reason);
   observations.push(...extensions.observations);
-  const partial = reasons.has("PATH_CANDIDATE_UNREADABLE") || reasons.has("RUNTIME_METADATA_UNREADABLE");
+  const partial = reasons.has("PATH_CANDIDATE_UNREADABLE") || reasons.has("PATH_ENTRY_UNOBSERVED") || reasons.has("RUNTIME_METADATA_UNREADABLE");
 
   return {
     projectId,

@@ -2,7 +2,7 @@
 
 ## What the adapters read
 
-Executable discovery uses absolute PATH entries and preserves multiple candidates. A version comes from matching package metadata or a recognized Claude Code native version location. Unrecognized wrappers can appear with an unknown version.
+Executable discovery uses absolute PATH entries and preserves multiple candidates. Relative or empty entries and an unset PATH are not searched and report `PATH_ENTRY_UNOBSERVED`. A version comes from matching package metadata or a recognized Claude Code native version location. Unrecognized wrappers can appear with an unknown version.
 
 Plugin discovery reads specific Codex and Claude Code settings and cache files under the current home or selected project. It uses those layouts directly. Authentication, sessions, remote registries, and arbitrary provider configuration roots are outside the preview. Unsupported, ambiguous, or unreadable metadata remains unknown.
 
@@ -10,15 +10,19 @@ Plugin versions can come from matching `.codex-plugin/plugin.json`, root `plugin
 
 Supply an installed plugin list with `--evidence-stdin` to distinguish provider-reported installations from cache and settings observations. The adapter matches the provider, full plugin ID, and any supplied scope and project. Host-wide claims with no scope attach only to a unique existing match. Ambiguous or duplicate claims remain unresolved. Available, synced, and session-only claims are excluded. Claude Code built-ins rely on an explicit supplied list. A supplied list documents the provider observation and leaves session execution unverified.
 
-Plugin fingerprints cover selected manifests and bounded files in skills, commands, agents, hooks, and scripts. They can identify a change while the declared version remains fixed. Equal partial fingerprints establish equality only for the observed inputs. Changed scope, missing evidence, and incompatible observation methods can leave comparisons unresolved. Additions and removals require complete comparable inventories.
+Plugin fingerprints cover selected manifests and bounded files in skills, commands, agents, hooks, and scripts. They can identify a change while the declared version remains fixed. Equal partial fingerprints establish equality only for the observed inputs. Changed scope, missing evidence, and incompatible observation methods can leave comparisons unresolved.
+
+A comparison confirms an addition or removal when the snapshot without the item had no scan gap that could hide it. PATH problems affect CLI candidates, and each provider's own settings, index, or cache problems affect its plugins. An item that a gap could explain appears in `data.unconfirmedPresence` with `OBSERVATION_PRESENCE_NOT_COMPARABLE`. A plugin whose scope is unknown on either side appears there with `SCOPE_NOT_COMPARABLE`.
 
 ## Configured skills, hooks, and MCP servers
 
 The scan checks `.agents/skills`, `.codex/skills`, and `.claude/skills` under the selected home and project. It looks for readable regular `SKILL.md` files up to three directory levels deep. It inspects at most 256 directory entries per source, includes nested skill groups and `.system`, and skips the root `.trash` archive. Shared `.agents/skills` uses the `agents-skills` source under Codex. Each name's identity includes its scope, source, and relative skill location.
 
-Codex events come from `.codex/hooks.json` and MCP keys from `.codex/config.toml`. Project Codex and shared settings need a matching Codex trust entry. Claude Code events and MCP keys come from user and project `.claude/settings.json` and project `.claude/settings.local.json`. The project `.mcp.json` supplies a separate source. Claude Code project observations describe selected files and leave runtime trust unverified.
+Codex events come from `.codex/hooks.json` and MCP keys from `.codex/config.toml`. Project Codex and shared settings need a matching Codex trust entry. Claude Code events come from user and project `.claude/settings.json` and project `.claude/settings.local.json`. Claude Code project observations describe selected files and leave runtime trust unverified.
 
-The scan bounds settings documents to 256 KiB. Linked paths, malformed settings, and truncated sources report incomplete coverage. Each event is counted once even when it has multiple hook definitions. Reports exclude commands, arguments, URLs, environment values, and skill contents. [Support matrix](support-matrix.md)
+Claude Code MCP keys come from two files. `~/.claude.json` supplies the user scope from its top-level `mcpServers` and the local scope from the matching `projects` entry. That entry belongs to the enclosing Git repository, or to the main repository for a linked worktree. A worktree that was moved or copied without Git uses its own path. A folder outside Git uses its own path. The `.mcp.json` in the selected directory supplies the project scope. Claude Code also reads `.mcp.json` from parent directories, which the scan leaves out, so select the repository root to cover it. Snapshots from earlier previews recorded `mcpServers` keys from the settings files. Those sources are no longer collected and stay unresolved when compared with a new snapshot.
+
+The scan bounds `~/.claude.json` to 8 MiB and other settings documents to 256 KiB. Linked paths, malformed settings, and truncated sources report incomplete coverage. Each event is counted once even when it has multiple hook definitions. Reports exclude commands, arguments, URLs, environment values, and skill contents. [Support matrix](support-matrix.md)
 
 ## Installation evidence
 
@@ -40,7 +44,7 @@ The adapter checks the fixed bundled Codex executable path in ChatGPT and preser
 
 Use `--reuse-integrity LABEL` with `doctor` or `snapshot save NEW` to read a validated index from the same project. A missing or invalid snapshot produces `SNAPSHOT_UNAVAILABLE`. A valid snapshot without an index triggers a full scan with `INTEGRITY_INDEX_UNAVAILABLE`. Only `snapshot save --integrity-cache` writes an index. Each index holds at most 1,024 entries and 384 KiB within the snapshot size budget.
 
-Every scan repeats eligibility and safety checks. Cached hashes apply only when the fingerprint method, plugin identity, relative path hash, device, inode, size, modification time, and change time match. Changed metadata triggers a fresh read. Counts for inspected, hashed, reused, and excluded entries and separate manifest declaration reads describe the current scan. File size, entry count, traversal depth, and directory limits can leave the fingerprint unknown. Reused hashes depend on the file metadata available to the scanner. Partial fingerprints cover only the selected files.
+Every scan repeats eligibility and safety checks. Cached hashes apply only when the fingerprint method, plugin identity, relative path hash, device, inode, size, modification time, and change time match. Changed metadata triggers a fresh read. Counts for inspected, hashed, reused, and excluded entries and separate manifest declaration reads describe the current scan. A fingerprint covers up to 4,096 entries, 1,024 entries per directory, 12 nested levels below each component folder, 4 MiB per file, and about 32 MiB in total. A plugin beyond any of these limits has an unknown fingerprint. An index that fills up reports `INTEGRITY_INDEX_LIMIT`, and the files left out are hashed again on the next scan. Reused hashes depend on the file metadata available to the scanner. Partial fingerprints cover only the selected files.
 
 Comparison and self-test targets exclude indexes and scan counts. Old snapshots and attempts remain readable.
 

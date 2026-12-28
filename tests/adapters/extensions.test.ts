@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Envelope, Inventory } from "../../src/domain/model";
 import { discoverExtensions } from "../../src/providers/extensions";
@@ -56,7 +56,15 @@ test("P9 enumerates configured hook events and MCP names only, with scoped and n
   const config = put(home, ".codex/config.toml", userConfig);
   const group = { matcher: secret, hooks: [{ type: "command", command: secret }] };
   put(home, ".codex/hooks.json", { hooks: Object.fromEntries(events.map((event) => [event, [group, group]])) });
-  put(home, ".claude/settings.json", { hooks: { Stop: [group], PreToolUse: [group] }, mcpServers: {} });
+  put(home, ".claude/settings.json", { hooks: { Stop: [group], PreToolUse: [group] }, mcpServers: { ignored: { command: secret } } });
+  put(home, ".claude.json", {
+    oauthAccount: secret,
+    mcpServers: { [`${secret}-user`]: { command: secret }, second: { url: secret } },
+    projects: {
+      [project]: { history: [secret], mcpServers: { local: { command: secret } } },
+      [home]: { mcpServers: { elsewhere: { command: secret } } },
+    },
+  });
   put(project, ".claude/settings.local.json", { hooks: { Stop: [group] }, mcpServers: { local: { command: secret } } });
   put(project, ".claude/settings.json", { hooks: {}, mcpServers: { project: { command: secret } } });
   put(project, ".mcp.json", { mcpServers: { project: { command: secret } } });
@@ -79,7 +87,9 @@ test("P9 enumerates configured hook events and MCP names only, with scoped and n
   expect(withFields("codex", "mcp", "user")).toHaveLength(3);
   expect(withFields("claude-code", "hook", "user")).toHaveLength(2);
   expect(withFields("claude-code", "hook", "local")).toHaveLength(1);
-  expect(withFields("claude-code", "mcp", "project")).toHaveLength(2);
+  expect(withFields("claude-code", "mcp", "project").map((row) => row.source)).toEqual(["claude-mcp"]);
+  expect(withFields("claude-code", "mcp", "user").map((row) => row.source)).toEqual(["claude-user-config", "claude-user-config"]);
+  expect(withFields("claude-code", "mcp", "local").map((row) => row.source)).toEqual(["claude-user-config"]);
   const skills = observations.filter((row) => row.kind === "skill");
   expect(skills).toHaveLength(6);
   expect(skills.filter((row) => row.source === "agents-skills").map((row) => row.provider)).toEqual(["codex", "codex"]);
@@ -114,7 +124,8 @@ test("P9 source coverage separates empty, malformed, unsafe, bounded, and untrus
   expect(row("codex-hooks", "hook", "project")).toMatchObject({ coverage: "unknown", reason: "EXTENSION_PROJECT_TRUST_UNCONFIRMED" });
   expect(row("codex-hooks", "hook", "user")).toMatchObject({ coverage: "complete" });
   expect(row("claude-settings", "hook", "user")).toMatchObject({ coverage: "partial", reason: "EXTENSION_SOURCE_INVALID" });
-  expect(row("claude-settings", "mcp", "user")).toMatchObject({ coverage: "complete" });
+  expect(row("claude-settings", "mcp", "user")).toBeUndefined();
+  expect(row("claude-user-config", "mcp", "user")).toMatchObject({ coverage: "complete" });
   expect(row("agents-skills", "skill", "user")).toMatchObject({ coverage: "unknown", reason: "EXTENSION_SOURCE_UNSAFE" });
   expect(row("claude-skills", "skill", "user")).toMatchObject({ coverage: "unknown", reason: "EXTENSION_SOURCE_LIMIT" });
   expect(row("claude-mcp", "mcp", "project")).toMatchObject({ coverage: "unknown", reason: "EXTENSION_SOURCE_LIMIT" });
@@ -164,4 +175,80 @@ test("P9 snapshot diff requires comparable enumeration independently for skills,
   expect(unclear.exit).toBe(3);
   expect(result.data.changes).toEqual([]);
   expect(result.unknown).toContain("EXTENSION_SOURCE_NOT_COMPARABLE");
+}));
+
+test("Claude user and local MCP servers come from the user configuration, past the settings size limit", () => fixture(({ home, project, put, cli }) => {
+  const history = "x".repeat(512 * 1024);
+  const config = (user: object, local: object, key = project) =>
+    put(home, ".claude.json", { history, mcpServers: user, projects: { [key]: { mcpServers: local } } });
+  config({}, {});
+  expect(cli(["snapshot", "save", "none"]).exit).toBe(0);
+  config({ shared: {} }, { mine: {} });
+  expect(cli(["snapshot", "save", "both"]).exit).toBe(0);
+  const diff = cli(["diff", "none", "both"]);
+  expect(diff.exit).toBe(1);
+  expect(JSON.parse(diff.output).data.changes.map((row: { after: { kind: string; scope: string } }) =>
+    [row.after.kind, row.after.scope]).sort()).toEqual([["mcp", "local"], ["mcp", "user"]]);
+
+  const alias = join(home, "alias");
+  symlinkSync(project, alias);
+  const local = () => {
+    const { observations, extensionSources } = discoverExtensions(home, project);
+    const source = extensionSources.find((row) => row.source === "claude-user-config" && row.scope === "local");
+    return [observations.filter((row) => row.scope === "local").length, source?.coverage, source?.reason];
+  };
+  config({}, { mine: {} }, alias);
+  expect(local()).toEqual([1, "complete", undefined]);
+  config({}, { mine: {} }, home);
+  expect(local()).toEqual([0, "complete", undefined]);
+  put(home, ".claude.json", { projects: { [project]: { mcpServers: [] } } });
+  expect(local()).toEqual([0, "unknown", "EXTENSION_SOURCE_INVALID"]);
+  put(home, ".claude.json", { projects: [] });
+  expect(local()).toEqual([0, "unknown", "EXTENSION_SOURCE_INVALID"]);
+  put(home, ".claude.json", "{");
+  expect(local()).toEqual([0, "unknown", "EXTENSION_SOURCE_INVALID"]);
+  put(home, ".claude.json", " ".repeat(8 * 1024 * 1024 + 1));
+  expect(local()).toEqual([0, "unknown", "EXTENSION_SOURCE_LIMIT"]);
+}));
+
+test("Claude local MCP servers follow the enclosing repository and the main checkout of a worktree", () => fixture(({ home, project, put }) => {
+  const other = join(home, "other");
+  const local = (selected: string) => {
+    const { observations, extensionSources } = discoverExtensions(home, selected);
+    const source = extensionSources.find((row) => row.source === "claude-user-config" && row.scope === "local");
+    return [observations.filter((row) => row.kind === "mcp" && row.scope === "local").length, source?.coverage, source?.reason];
+  };
+  const child = join(project, "packages/app");
+  mkdirSync(child, { recursive: true });
+  mkdirSync(join(other, "nested"), { recursive: true });
+  const server = { mcpServers: { demo: {} } };
+  put(home, ".claude.json", { projects: { [project]: server, [other]: { mcpServers: { one: {}, two: {} } } } });
+
+  // Outside Git a folder uses only its own entry.
+  expect(local(child)).toEqual([0, "complete", undefined]);
+  mkdirSync(join(project, ".git/worktrees/linked"), { recursive: true });
+  mkdirSync(join(project, ".git/modules/module"), { recursive: true });
+  put(project, ".git/worktrees/linked/commondir", "../..\n");
+  expect(local(project)).toEqual([1, "complete", undefined]);
+  expect(local(child)).toEqual([1, "complete", undefined]);
+
+  const linked = join(project, ".git/worktrees/linked");
+  put(other, ".git", `gitdir: ${linked}\n`);
+  for (const recorded of [join(other, ".git"), relative(linked, join(other, ".git"))]) {
+    put(linked, "gitdir", recorded + "\n");
+    expect(local(other)).toEqual([1, "complete", undefined]);
+    expect(local(join(other, "nested"))).toEqual([1, "complete", undefined]);
+  }
+  // A moved worktree, whose recorded path is gone, and a copied one both use their own folder.
+  for (const recorded of [join(home, "gone/.git"), join(project, ".git")]) {
+    put(linked, "gitdir", recorded + "\n");
+    expect(local(other)).toEqual([2, "complete", undefined]);
+  }
+  put(other, ".git", `gitdir: ${join(project, ".git/modules/module")}\n`);
+  expect(local(other)).toEqual([2, "complete", undefined]);
+  put(other, ".git", "unrecognized");
+  expect(local(other)).toEqual([0, "unknown", "EXTENSION_SOURCE_UNAVAILABLE"]);
+  rmSync(join(other, ".git"));
+  symlinkSync(join(project, ".git"), join(other, ".git"));
+  expect(local(other)).toEqual([2, "complete", undefined]);
 }));

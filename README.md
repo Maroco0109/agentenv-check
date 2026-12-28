@@ -83,12 +83,13 @@ For automation, read both `reasons` and `unknown` in the [JSON report](schemas/r
 ## Development
 
 ```sh
+bun run typecheck
 bun run build
 bun test
 bun run verify:package
 ```
 
-The installer tests also require Python 3.11 or later. See [Contributing](CONTRIBUTING.md) for fixture guidelines and [release status](docs/release-decision.md) for packaging and verification limits. The npm package remains private.
+The type check downloads a pinned TypeScript compiler into `tools/typecheck`. The installer tests also require Python 3.11 or later. See [Contributing](CONTRIBUTING.md) for fixture guidelines and [release status](docs/release-decision.md) for packaging and verification limits. [Progress](docs/PROGRESS.md) records recent decisions and known gaps. The npm package remains private.
 
 ## License
 

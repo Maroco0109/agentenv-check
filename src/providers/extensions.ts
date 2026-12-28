@@ -1,7 +1,8 @@
 import { basename, join } from "node:path";
 import { extensionSourceDefinitions, identity } from "../domain/model";
 import type { ExtensionKind, ExtensionScope, ExtensionSource, Observation } from "../domain/model";
-import { failure, list, LocalReadError, maxDirectoryEntries, object, pathExists, read, regularFileExists } from "./plugin-files";
+import { claudeProjectKey } from "./claude-project";
+import { failure, list, LocalReadError, maxDirectoryEntries, object, pathExists, read, regularFileExists, sameProject } from "./plugin-files";
 
 const sources = {
   "agents-skills": ".agents/skills",
@@ -12,6 +13,7 @@ const sources = {
   "claude-settings": ".claude/settings.json",
   "claude-settings-local": ".claude/settings.local.json",
   "claude-mcp": ".mcp.json",
+  "claude-user-config": ".claude.json",
 } as const satisfies Record<ExtensionSource["source"], string>;
 
 type Source = ExtensionSource["source"];
@@ -19,6 +21,8 @@ type Gap = NonNullable<ExtensionSource["reason"]>;
 type Document = { data?: Record<string, unknown>; gap?: Gap };
 type Names = { names: string[]; gap?: Gap };
 const maxSkillDepth = 3;
+// Claude Code keeps per-project history next to its MCP servers, so this file outgrows other settings.
+const maxUserConfig = 8 * 1024 * 1024;
 const safeName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}(?![\s\S])/;
 const eventName = /^[A-Z][a-zA-Z0-9]{0,127}(?![\s\S])/;
 
@@ -28,10 +32,10 @@ function readGap(error: unknown): Gap {
   return "EXTENSION_SOURCE_UNAVAILABLE";
 }
 
-function readDocument(root: string, path: string, toml: boolean): Document {
+function readDocument(root: string, path: string, toml: boolean, limit?: number): Document {
   let bytes: Uint8Array;
   try {
-    bytes = read(root, path);
+    bytes = read(root, path, undefined, limit);
   } catch (error) {
     return failure(error) === "missing" ? {} : { gap: readGap(error) };
   }
@@ -70,6 +74,23 @@ function namesFrom(document: Document, kind: "hook" | "mcp", key: string): Names
     }
   }
   return { names, gap };
+}
+
+/** Local MCP servers live under the matching project entry of the user configuration. */
+function localProject(document: Document, project: string): Document {
+  if (!document.data || !Object.hasOwn(document.data, "projects")) return document.gap ? document : {};
+  const projects = object(document.data.projects);
+  if (!projects) return { gap: "EXTENSION_SOURCE_INVALID" };
+  let root: string;
+  try {
+    root = claudeProjectKey(project);
+  } catch (error) {
+    return { gap: readGap(error) };
+  }
+  const keys = Object.hasOwn(projects, root) ? [root] : Object.keys(projects).filter(key => sameProject(key, root));
+  if (keys.length === 0) return {};
+  const data = keys.length === 1 ? object(projects[keys[0]!]) : null;
+  return data ? { data } : { gap: "EXTENSION_SOURCE_INVALID" };
 }
 
 function skillNames(root: string, path: string): Names {
@@ -124,6 +145,7 @@ function gated(root: string, path: string): Gap | undefined {
 export function discoverExtensions(home: string, project: string, displayNames?: Map<string, string>) {
   const userConfig = readDocument(home, sources["codex-config"], true);
   const trust = object(object(userConfig.data?.projects)?.[project])?.trust_level === "trusted";
+  const claudeConfig = readDocument(home, sources["claude-user-config"], false, maxUserConfig);
   const extensionSources: ExtensionSource[] = [];
   const observations: Observation[] = [];
   const reasons = new Set<Gap>();
@@ -136,10 +158,14 @@ export function discoverExtensions(home: string, project: string, displayNames?:
       const trustGate = scope === "project" && provider === "codex" && !trust;
       const gap = trustGate ? gated(root, path) : undefined;
       const skills = kinds[0] === "skill";
-      const document = trustGate || skills ? {} : source === "codex-config" && scope === "user"
-        ? userConfig : readDocument(root, path, source === "codex-config");
+      const document = trustGate || skills ? {}
+        : source === "claude-user-config" ? scope === "local" ? localProject(claudeConfig, project) : claudeConfig
+        : source === "codex-config" && scope === "user" ? userConfig
+        : readDocument(root, path, source === "codex-config");
 
       for (const kind of kinds as readonly ExtensionKind[]) {
+        // Claude Code reads MCP servers from its user configuration and .mcp.json, never from settings files.
+        if (kind === "mcp" && (source === "claude-settings" || source === "claude-settings-local")) continue;
         const visible = trustGate ? { names: [], gap } : kind === "skill" ? skillNames(root, path)
           : namesFrom(document, kind, kind === "hook" ? "hooks" : provider === "codex" ? "mcp_servers" : "mcpServers");
         const coverage = visible.gap ? visible.names.length > 0 ? "partial" : "unknown" : "complete";

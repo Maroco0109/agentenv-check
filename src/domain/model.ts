@@ -13,6 +13,10 @@ export type PluginProvider = Extract<ProviderId, "codex" | "claude-code">;
 export type ExtensionKind = "skill" | "hook" | "mcp";
 export type ExtensionScope = "user" | "project" | "local";
 
+/**
+ * Combinations a snapshot may record. Earlier previews recorded MCP keys from the Claude settings files,
+ * which Claude Code does not use for MCP servers. They stay valid so those snapshots remain readable.
+ */
 export const extensionSourceDefinitions = {
   "agents-skills": { provider: "codex", kinds: ["skill"], scopes: ["user", "project"] },
   "codex-skills": { provider: "codex", kinds: ["skill"], scopes: ["user", "project"] },
@@ -22,6 +26,7 @@ export const extensionSourceDefinitions = {
   "claude-settings": { provider: "claude-code", kinds: ["hook", "mcp"], scopes: ["user", "project"] },
   "claude-settings-local": { provider: "claude-code", kinds: ["hook", "mcp"], scopes: ["local"] },
   "claude-mcp": { provider: "claude-code", kinds: ["mcp"], scopes: ["project"] },
+  "claude-user-config": { provider: "claude-code", kinds: ["mcp"], scopes: ["user", "local"] },
 } as const satisfies Record<string, {
   provider: PluginProvider; kinds: readonly ExtensionKind[]; scopes: readonly ExtensionScope[];
 }>;
@@ -116,6 +121,9 @@ export function isLocalPluginVersion(value: unknown): value is string {
   return typeof value === "string" && /^(?:v?\d[\d.a-zA-Z+-]{0,62}|local|dev|unknown)(?![\s\S])/.test(value);
 }
 
+/** Bounds for one plugin fingerprint. A plugin beyond any of them has no fingerprint. */
+export const maxFingerprintEntries = 4096;
+export const maxFingerprintDirectoryEntries = 1024;
 export const maxIntegrityEntries = 1024;
 export const maxIntegrityBytes = 384 * 1024;
 export const integrityStatReasons = [

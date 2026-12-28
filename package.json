@@ -29,6 +29,7 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "test": "bun test",
+    "typecheck": "bun install --cwd tools/typecheck --frozen-lockfile && bun tools/typecheck/node_modules/typescript/bin/tsc -p .",
     "verify:package": "bun scripts/verify-package.ts"
   }
 }

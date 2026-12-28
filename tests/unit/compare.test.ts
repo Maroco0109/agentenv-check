@@ -69,11 +69,55 @@ test("T06 changed coverage or missing fingerprints never imply content change", 
 });
 
 test("T06 incomplete inventories do not infer additions/removals but retain matched changes", () => {
-  const prior = snapshot([plugin(), plugin({ id: "a" })]);
+  const prior = snapshot([plugin(), plugin({ id: "a" })], "partial");
   const next = snapshot([plugin({ enabled: false }), plugin({ id: "b" })], "partial");
+  prior.inventory.reasons = next.inventory.reasons = ["CODEX_CACHE_UNAVAILABLE"];
   const comparison = compareSnapshots(prior, next);
   expect(comparison.changes.map(change => change.reasons)).toEqual([["ACTIVATION_CHANGED"]]);
-  expect(comparison.unknown).toContain("INVENTORY_INCOMPLETE");
+  expect(comparison.unknown).toEqual(expect.arrayContaining(["INVENTORY_INCOMPLETE", "OBSERVATION_PRESENCE_NOT_COMPARABLE"]));
+  expect(comparison.unconfirmedPresence).toEqual([
+    { provider: "codex", kind: "plugin", id: "a", observedIn: "before" },
+    { provider: "codex", kind: "plugin", id: "b", observedIn: "after" },
+  ]);
+});
+
+test("additions and removals depend only on the scan that could hide them", () => {
+  const unrelated = plugin({ id: "codex-row", installed: null });
+  for (const [item, ownGap, foreignGap] of [
+    [plugin({ id: "x", provider: "claude-code" }), "CLAUDE_PLUGIN_INDEX_UNAVAILABLE", "CODEX_CACHE_UNAVAILABLE"],
+    [plugin({ id: "x" }), "CODEX_PLUGIN_SETTINGS_LIMIT", "CLAUDE_PLUGIN_SETTINGS_UNAVAILABLE"],
+    [plugin({ id: "x", kind: "runtime", provider: "gemini" }), "PATH_CANDIDATE_UNREADABLE", "RUNTIME_METADATA_UNREADABLE"],
+    [plugin({ id: "x", kind: "runtime", provider: "gemini" }), "PATH_ENTRY_UNOBSERVED", "CODEX_CACHE_UNAVAILABLE"],
+  ] as const) {
+    const without = snapshot([unrelated], "partial");
+    const present = snapshot([unrelated, item], "partial");
+    for (const row of [without, present]) row.adapterVersions = { codex: "2", "claude-code": "2", gemini: "1" };
+    without.inventory.reasons = [foreignGap, "CODEX_PLUGIN_CONFIG_UNKNOWN", "CLAUDE_UNSUPPORTED_PLUGIN_ID"];
+    // A gap where the row was seen cannot hide it.
+    present.inventory.reasons = [ownGap];
+    expect(compareSnapshots(without, present).changes.map(change => change.reasons)).toEqual([["OBSERVATION_ADDED"]]);
+    expect(compareSnapshots(present, without).changes.map(change => change.reasons)).toEqual([["OBSERVATION_REMOVED"]]);
+
+    without.inventory.reasons = [ownGap];
+    for (const [from, to, observedIn] of [[without, present, "after"], [present, without, "before"]] as const) {
+      expect(compareSnapshots(from, to)).toMatchObject({
+        result: "unknown", changes: [], unknown: expect.arrayContaining(["OBSERVATION_PRESENCE_NOT_COMPARABLE"]),
+        unconfirmedPresence: [{ id: "x", observedIn }],
+      });
+    }
+  }
+});
+
+test("a cached plugin that gains a configured scope is neither added nor removed", () => {
+  const cached = plugin({ id: "cached", logicalId: "shared", scope: "unknown", installed: null });
+  const user = plugin({ id: "user", logicalId: "shared", scope: "user", installed: null });
+  const project = plugin({ id: "project", logicalId: "shared", scope: "project", installed: null });
+  for (const configured of [[user], [user, project]]) {
+    const comparison = compareSnapshots(snapshot([cached], "partial"), snapshot(configured, "partial"));
+    expect(comparison.changes).toEqual([]);
+    expect(comparison.unknown).toContain("SCOPE_NOT_COMPARABLE");
+    expect(comparison.unconfirmedPresence).toHaveLength(configured.length + 1);
+  }
 });
 
 test("T06 project and adapter mismatch stop incompatible comparisons", () => {
@@ -105,7 +149,9 @@ test("T06 pairs scoped IDs through a unique logical plugin identifier", () => {
   expect(comparison.changes.map(change => change.reasons)).toEqual([["SCOPE_CHANGED"]]);
   const additional = plugin({ id: "local", logicalId: "shared", scope: "local" });
   const ambiguous = compareSnapshots(snapshot([previous, additional]), snapshot([current], "partial"));
-  expect(ambiguous.changes).toEqual([]);
+  expect(ambiguous.changes.map(change => [change.id, change.reasons])).toEqual([
+    ["local", ["OBSERVATION_REMOVED"]], ["project", ["OBSERVATION_ADDED"]], ["user", ["OBSERVATION_REMOVED"]],
+  ]);
 });
 
 test("T06 replaces a changed runtime target reached from the same entry in a partial inventory", () => {
@@ -287,7 +333,7 @@ test("P8 compares local and vendor flags independently at their observed scopes"
 const extensionSources = [
   { provider: "codex", kind: "skill", scope: "user", source: "agents-skills" },
   { provider: "codex", kind: "hook", scope: "user", source: "codex-hooks" },
-  { provider: "claude-code", kind: "mcp", scope: "user", source: "claude-settings" },
+  { provider: "claude-code", kind: "mcp", scope: "user", source: "claude-user-config" },
 ] as const;
 
 function extensionSnapshot(source: ExtensionSource, present: boolean) {
