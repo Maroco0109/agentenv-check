@@ -311,7 +311,7 @@ test("unread skill locations block only what they could hide", () => fixture(({ 
     const { data, unknown } = JSON.parse(result.output);
     return [result.exit, data.changes.map((row: { reasons: string[] }) => row.reasons[0]), unknown];
   };
-  const limits = ["EXTENSION_CONTENT_NOT_OBSERVED", "EXTENSION_SOURCE_PARTIALLY_OBSERVED"];
+  const limits = ["EXTENSION_SOURCE_PARTIALLY_OBSERVED", "SKILL_FILES_NOT_OBSERVED"];
   save("base");
   put(home, ".claude/skills/added/SKILL.md", secret);
   save("added");

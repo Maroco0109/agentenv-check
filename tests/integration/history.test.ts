@@ -151,8 +151,13 @@ test("an unchanged result never covers an edit that the scan could have missed s
   put(skill, "after");
   run(["snapshot", "save", "two"]);
   const edited = run(["diff", "one", "two"]);
-  expect(edited.exit).toBe(0);
-  expect((edited.report.data as { limits: string[] }).limits).toContain("EXTENSION_CONTENT_NOT_OBSERVED");
+  expect(edited.exit).toBe(1);
+  expect(edited.report.reasons).toEqual(["CONTENT_CHANGED"]);
+  put(join(dirname(skill), "helper.sh"), "after");
+  run(["snapshot", "save", "helper"]);
+  const helper = run(["diff", "two", "helper"]);
+  expect(helper.exit).toBe(0);
+  expect((helper.report.data as { limits: string[] }).limits).toContain("SKILL_FILES_NOT_OBSERVED");
 
   // A link to a version folder beside it adds nothing that the scan does not read.
   symlinkSync("1.0.0", join(plugin, "latest"));

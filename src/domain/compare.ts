@@ -1,5 +1,5 @@
 import type { Snapshot } from "../storage/snapshots";
-import { desktopGapReasons, extensionSourceKey, extensionSourceReasons, isExtensionKind, isPathRuntime, semanticObservation } from "./model";
+import { contentGapReason, contentKeyReason, desktopGapReasons, extensionSourceKey, extensionSourceReasons, isExtensionKind, isPathRuntime, semanticObservation } from "./model";
 import type { DesktopApp, ExecutableEvidence, InstallationObservation, Observation, ProviderId, Result } from "./model";
 
 export interface InstallationChange {
@@ -260,6 +260,8 @@ function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<strin
   const leftSources = new Map(before.inventory.extensionSources?.map(row => [extensionSourceKey(row), row]));
   const rightSources = new Map(after.inventory.extensionSources?.map(row => [extensionSourceKey(row), row]));
   const comparable = new Set<string>();
+  const [leftContent, rightContent] = [before.inventory.extensionContent, after.inventory.extensionContent];
+  const keyed = leftContent !== undefined && leftContent.method === rightContent?.method && leftContent.keyId === rightContent.keyId;
   for (const key of new Set([...leftSources.keys(), ...rightSources.keys()])) {
     const left = leftSources.get(key);
     const right = rightSources.get(key);
@@ -289,8 +291,20 @@ function compareExtensions(before: Snapshot, after: Snapshot, unknown: Set<strin
       unknown.add("EXTENSION_SOURCE_NOT_COMPARABLE");
       continue;
     }
-    if (previous.length === current.length) {
-      limits.add("EXTENSION_CONTENT_NOT_OBSERVED");
+    if (previous[0] && current[0]) {
+      if (!keyed) {
+        // Earlier snapshots recorded no content. A key that could not be used is a gap of its own.
+        const unusable = [before, after].some(({ inventory }) => inventory.extensionContent || inventory.reasons.includes(contentKeyReason));
+        if (unusable) unknown.add("EXTENSION_CONTENT_NOT_COMPARABLE");
+        else limits.add("EXTENSION_CONTENT_NOT_OBSERVED");
+      } else if (previous[0].content.digest === null || current[0].content.digest === null) {
+        unknown.add("EXTENSION_CONTENT_NOT_COMPARABLE");
+      } else {
+        if (row.kind === "skill") limits.add("SKILL_FILES_NOT_OBSERVED");
+        if (previous[0].content.digest !== current[0].content.digest) {
+          changes.push({ provider: row.provider, kind: row.kind, id: row.id, before: previous[0], after: current[0], reasons: ["CONTENT_CHANGED"] });
+        }
+      }
       continue;
     }
     changes.push({
@@ -363,7 +377,7 @@ function absenceObservable(snapshot: Snapshot, item: Observation): boolean {
 
 // These are compared on their own or leave the plugin and CLI lists complete.
 const separateReasons = new Set<string>([
-  "MULTIPLE_RUNTIME_CANDIDATES", "PLUGIN_MANIFEST_VERSION_CONFLICT", ...extensionSourceReasons, ...desktopGapReasons,
+  "MULTIPLE_RUNTIME_CANDIDATES", "PLUGIN_MANIFEST_VERSION_CONFLICT", ...extensionSourceReasons, contentGapReason, contentKeyReason, ...desktopGapReasons,
 ]);
 
 /** Whether the inventory is incomplete only because local files never prove some installations. */

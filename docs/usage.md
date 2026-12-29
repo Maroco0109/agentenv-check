@@ -64,7 +64,7 @@ Read the [JSON envelope schema](../schemas/report-v1.json) for the top-level fie
 
 When a result combines multiple outcomes, precedence is 4, 2, 1, 3, then 0. Read `reasons` and `unknown` for the remaining scope and uncertainty. Settings can show enablement, while session loading and execution remain unverified. An unchanged partial fingerprint covers only the files inspected. [Compatibility and evidence](compatibility.md)
 
-`diff` separates two kinds of missing evidence. Limits that this tool has by design, and that are the same in both snapshots, appear under "Outside this comparison" and in `data.limits`. They do not affect the exit code, so a comparison that finds nothing else exits with 0. That result covers only what was compared. For example, it does not cover edits to a standalone skill, a hook command, or an MCP server command. Anything else, such as an unreadable source, appears under "Could not be compared" and leads to exit code 3 when no change is confirmed. `unknown` contains both. `report` also covers execution evidence and counts the limits as missing.
+`diff` separates two kinds of missing evidence. Limits that this tool has by design, and that are the same in both snapshots, appear under "Outside this comparison" and in `data.limits`. They do not affect the exit code, so a comparison that finds nothing else exits with 0. That result covers only what was compared. For example, it does not cover files other than `SKILL.md` in a standalone skill folder. Anything else, such as an unreadable source, appears under "Could not be compared" and leads to exit code 3 when no change is confirmed. `unknown` contains both. `report` also covers execution evidence and counts the limits as missing.
 
 When an item appears in only one snapshot and a scan gap could explain its absence from the other, `diff` lists it as unconfirmed. JSON output holds these items in `data.unconfirmedPresence`. Treat them as items to check rather than confirmed changes.
 
@@ -109,7 +109,7 @@ JSON reports show the supplied claim under `pluginEvidence.vendor` and retain lo
 
 `doctor` lists observed `SKILL.md` files, configured hook event keys, and configured MCP server keys. The JSON `extensionSources` array gives the coverage of each provider, kind, scope, and source. This includes settings that were checked and found empty. A hook count describes configured events. Session execution and MCP connectivity remain unverified.
 
-Comparisons can confirm a skill, hook event, or MCP key change when both snapshots completely enumerate the matching source. Skills can also be compared when both snapshots have the same unread skill locations. Unreadable, unsupported, or untrusted sources can leave the comparison unresolved. [Compatibility and evidence](compatibility.md)
+Comparisons can confirm a skill, hook event, or MCP key change when both snapshots completely enumerate the matching source. An edited `SKILL.md`, hook event, or MCP server definition is reported as `CONTENT_CHANGED`. Skills can also be compared when both snapshots have the same unread skill locations. Unreadable, unsupported, or untrusted sources can leave the comparison unresolved. [Compatibility and evidence](compatibility.md)
 
 ## Desktop apps and executable candidates
 

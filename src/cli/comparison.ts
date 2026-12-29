@@ -14,13 +14,17 @@ const descriptions: Record<string, string> = {
   CONTENT_NOT_COMPARABLE: "an item has no readable version or file fingerprint, or its file set changed",
   CONTENT_PARTIALLY_OBSERVED: "fingerprints cover selected files only",
   DESKTOP_VERSION_NOT_COMPARABLE: "a desktop app version is missing on one side",
-  EXTENSION_CONTENT_NOT_OBSERVED: "skills, hooks, and MCP servers are compared by name, so edits to them are not detected",
+  EXTENSION_CONTENT_NOT_OBSERVED: "these snapshots were saved without fingerprints of skills, hooks, and MCP servers, so edits to them are not detected",
+  EXTENSION_CONTENT_KEY_UNAVAILABLE: "the saved content key is not usable, so edits to skills, hooks, and MCP servers cannot be detected",
+  EXTENSION_CONTENT_NOT_COMPARABLE: "the content of a skill, hook, or MCP server was not fingerprinted in the same way on both sides",
+  EXTENSION_CONTENT_UNAVAILABLE: "a skill, hook, or MCP server could not be fingerprinted, so edits to it cannot be detected",
   EXTENSION_SOURCE_NOT_COMPARABLE: "a skill, hook, or MCP source was read differently or could not be read",
   EXTENSION_SOURCE_PARTIALLY_OBSERVED: "the same skill folders were left unread in both snapshots, so changes inside them are not detected",
   INVENTORY_INCOMPLETE: "some installation details could not be observed",
   OBSERVATION_METHOD_CHANGED: "the snapshots come from different versions of this tool",
   OBSERVATION_PRESENCE_NOT_COMPARABLE: "an item is missing on a side that had a scan gap",
   SCOPE_NOT_COMPARABLE: "an item's scope is unknown on one side",
+  SKILL_FILES_NOT_OBSERVED: "only SKILL.md is compared, so edits to other files in a skill folder are not detected",
   VENDOR_PLUGIN_EVIDENCE_NOT_COMPARABLE: "the supplied plugin lists do not match in coverage",
 };
 
@@ -53,6 +57,7 @@ function changeSteps(item: Change): string[] {
   } else if (!isExtensionKind(item.kind)) {
     steps.push(`${before.version ?? "unknown"} → ${after.version ?? "unknown"}`);
   }
+  if (before && after && isExtensionKind(item.kind)) steps.push(item.kind === "skill" ? "SKILL.md edited" : "definition edited");
   if (before && after) {
     const enabled = (row: Observation) => (row.pluginEvidence?.local ?? row).enabled ? "enabled" : "disabled";
     if (reasons.includes("ACTIVATION_CHANGED")) steps.push(`${enabled(before)} → ${enabled(after)}`);
@@ -87,7 +92,7 @@ export function formatComparison(before: Snapshot, after: Snapshot, comparison: 
   for (const item of changes) {
     const kind = item.before?.embeddedOnly || item.after?.embeddedOnly ? "Desktop embedded runtime" : item.kind;
     lines.push(`  ${item.provider} ${kind} ${alias(item.id, item.before?.id)}  ${[...changeSteps(item), item.reasons.join(", ")].join(" · ")}`);
-    if (details && item.before && item.after && item.reasons.some(reason => reason === "CONTENT_CHANGED" || reason === "CONTENT_FILE_SET_CHANGED")) {
+    if (details && item.before && item.after && !isExtensionKind(item.kind) && item.reasons.some(reason => reason === "CONTENT_CHANGED" || reason === "CONTENT_FILE_SET_CHANGED")) {
       lines.push(...changedFiles(details.before?.files.get(item.before.id), details.after?.files.get(item.after.id)));
     }
   }

@@ -1,7 +1,8 @@
 import { basename, dirname, join } from "node:path";
-import { extensionMethods, extensionSourceDefinitions, identity, maxUnresolvedSkills } from "../domain/model";
+import { contentGapReason, extensionMethods, extensionSourceDefinitions, identity, maxUnresolvedSkills } from "../domain/model";
 import type { ExtensionKind, ExtensionScope, ExtensionSource, Observation } from "../domain/model";
 import { claudeProjectKey } from "./claude-project";
+import { contentDigest } from "./extension-content";
 import { failure, list, LocalReadError, maxDirectoryEntries, object, parseToml, pathExists, read, regularFileExists, sameProject } from "./plugin-files";
 
 const sources = {
@@ -19,7 +20,7 @@ const sources = {
 type Source = ExtensionSource["source"];
 type Gap = NonNullable<ExtensionSource["reason"]>;
 type Document = { data?: Record<string, unknown>; gap?: Gap };
-type Names = { names: string[]; gap?: Gap; unresolved?: string[] };
+type Names = { names: string[]; definitions?: Map<string, unknown>; gap?: Gap; unresolved?: string[] };
 const maxSkillDepth = 3;
 // A skill folder also holds its own files, so the search below it has separate and larger limits per source.
 const maxNestedDepth = 12;
@@ -63,6 +64,7 @@ function namesFrom(document: Document, kind: "hook" | "mcp", key: string): Names
   const keys = Object.keys(entries).sort();
   if (keys.length > maxDirectoryEntries) return { names: [], gap: "EXTENSION_SOURCE_LIMIT" };
   const names: string[] = [];
+  const definitions = new Map<string, unknown>();
   let gap: Gap | undefined;
   for (const name of keys) {
     const value = entries[name];
@@ -78,21 +80,23 @@ function namesFrom(document: Document, kind: "hook" | "mcp", key: string): Names
       gap = "EXTENSION_SOURCE_INVALID";
     }
   }
-  return { names, gap };
+  for (const name of names) definitions.set(name, entries[name]);
+  return { names, definitions, gap };
 }
 
 /** Claude Code merges the servers of every .mcp.json from the selected directory up to the filesystem root. */
 function projectServers(project: string): Names {
-  const names = new Set<string>();
+  // Every definition of a name counts, nearest first, because this scan does not decide which one is used.
+  const definitions = new Map<string, unknown[]>();
   let gap: Gap | undefined;
   for (let directory = project; ; directory = dirname(directory)) {
     const found = namesFrom(readDocument(directory, sources["claude-mcp"], false), "mcp", "mcpServers");
     gap ??= found.gap;
-    for (const name of found.names) names.add(name);
+    for (const [name, value] of found.definitions ?? []) definitions.set(name, [...(definitions.get(name) ?? []), value]);
     if (directory === dirname(directory)) break;
   }
-  if (names.size > maxDirectoryEntries) return { names: [], gap: "EXTENSION_SOURCE_LIMIT" };
-  return { names: [...names].sort(), gap };
+  if (definitions.size > maxDirectoryEntries) return { names: [], gap: "EXTENSION_SOURCE_LIMIT" };
+  return { names: [...definitions.keys()].sort(), definitions, gap };
 }
 
 /** Local MCP servers live under the matching project entry of the user configuration. */
@@ -209,13 +213,22 @@ function gated(root: string, path: string): Gap | undefined {
   }
 }
 
-export function discoverExtensions(home: string, project: string, displayNames?: Map<string, string>) {
+function skillDigest(key: string, id: string, root: string, path: string): string | null {
+  try {
+    return contentDigest(key, id, Buffer.from(read(root, join(path, "SKILL.md"))).toString("base64"));
+  } catch {
+    return null;
+  }
+}
+
+/** Pass a content key to fingerprint each SKILL.md, hook event, and MCP server definition. */
+export function discoverExtensions(home: string, project: string, displayNames?: Map<string, string>, contentKey?: string) {
   const userConfig = readDocument(home, sources["codex-config"], true);
   const trust = object(object(userConfig.data?.projects)?.[project])?.trust_level === "trusted";
   const claudeConfig = readDocument(home, sources["claude-user-config"], false, maxUserConfig);
   const extensionSources: ExtensionSource[] = [];
   const observations: Observation[] = [];
-  const reasons = new Set<Gap>();
+  const reasons = new Set<string>();
 
   for (const source of Object.keys(sources) as Source[]) {
     const { provider, kinds, scopes } = extensionSourceDefinitions[source];
@@ -234,7 +247,7 @@ export function discoverExtensions(home: string, project: string, displayNames?:
       for (const kind of kinds as readonly ExtensionKind[]) {
         // Claude Code reads MCP servers from its user configuration and .mcp.json, never from settings files.
         if (kind === "mcp" && (source === "claude-settings" || source === "claude-settings-local")) continue;
-        const visible = trustGate ? { names: [], gap } : kind === "skill" ? skillNames(root, path)
+        const visible: Names = trustGate ? { names: [], gap } : kind === "skill" ? skillNames(root, path)
           : source === "claude-mcp" ? projectServers(project)
           : namesFrom(document, kind, kind === "hook" ? "hooks" : provider === "codex" ? "mcp_servers" : "mcpServers");
         const coverage = visible.gap ? visible.names.length > 0 ? "partial" : "unknown" : "complete";
@@ -248,9 +261,13 @@ export function discoverExtensions(home: string, project: string, displayNames?:
         if (visible.gap) reasons.add(visible.gap);
         for (const name of visible.names) {
           const id = identity("extension", provider, kind, scope, source, name);
+          const digest = !contentKey ? null : kind === "skill" ? skillDigest(contentKey, id, root, join(path, name))
+            : contentDigest(contentKey, id, visible.definitions?.get(name));
+          if (contentKey && digest === null) reasons.add(contentGapReason);
           observations.push({
-            id, provider, kind, scope, source,
-            version: null, revision: null, content: { digest: null, coverage: "unknown" },
+            id, provider, kind, scope, source, version: null, revision: null,
+            // Other files in a skill folder are not read.
+            content: { digest, coverage: digest === null ? "unknown" : kind === "skill" ? "partial" : "complete" },
             installed: kind === "skill" ? true : null, enabled: null, loaded: null, verified: null,
             reasons: ["NO_SESSION_EVIDENCE"],
           });

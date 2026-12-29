@@ -56,6 +56,15 @@ export function extensionMethods(source: ExtensionSource["source"]): readonly Ex
 
 export const maxUnresolvedSkills = 256;
 
+/** How the skills, hooks, and MCP servers of a snapshot were fingerprinted. Fingerprints made with different keys cannot be compared. */
+export interface ExtensionContent {
+  method: "extension-content-v1";
+  keyId: string;
+}
+
+export const contentKeyReason = "EXTENSION_CONTENT_KEY_UNAVAILABLE";
+export const contentGapReason = "EXTENSION_CONTENT_UNAVAILABLE";
+
 export function isExtensionKind(kind: Observation["kind"]): kind is ExtensionKind {
   return kind === "skill" || kind === "hook" || kind === "mcp";
 }
@@ -219,6 +228,8 @@ export interface Inventory {
   installations?: InstallationObservation[];
   vendorProviders?: PluginProvider[];
   extensionSources?: ExtensionSource[];
+  /** Present when a content key was available, which is only the case for a saved snapshot. */
+  extensionContent?: ExtensionContent;
   desktopApps?: DesktopApp[];
   executables?: ExecutableEvidence[];
   integrityIndex?: IntegrityEntry[];

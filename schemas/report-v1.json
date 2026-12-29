@@ -603,6 +603,16 @@
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/extensionSource" }
         },
+        "extensionContent": {
+          "description": "Present when skills, hooks, and MCP servers were fingerprinted with a local key. Only digests with the same keyId can be compared.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "keyId"],
+          "properties": {
+            "method": { "const": "extension-content-v1" },
+            "keyId": { "$ref": "#/$defs/candidateId" }
+          }
+        },
         "desktopApps": {
           "type": "array",
           "minItems": 1,

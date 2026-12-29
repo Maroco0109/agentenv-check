@@ -50,7 +50,7 @@ node dist/agentenv-check.js diff --project "$project" --local-names
 
 Snapshots are named by date and time, and `diff` compares the latest two. You can also choose labels, as in `snapshot save before` and `diff before after`.
 
-`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report --from before --to after` shows the same changes and also counts unverified session execution as missing evidence, so it exits with 3 when nothing changed. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
+`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to a `SKILL.md`, a hook, or an MCP server definition count as changes. Other files in a standalone skill folder are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report --from before --to after` shows the same changes and also counts unverified session execution as missing evidence, so it exits with 3 when nothing changed. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
 
 ## What the scan covers
 
@@ -59,7 +59,7 @@ Snapshots are named by date and time, and `diff` compares the latest two. You ca
 | Codex and Claude Code | CLI candidates in PATH order, desktop app versions, plugin declarations, installation records, and enabled settings |
 | OMX and OMC | Package versions, supplied installation evidence, and optional read-only OMX receipt checks |
 | Gemini CLI and Hermes Agent | Recognized package or project metadata and supported source tags |
-| Skills, hooks, and MCP | Skill file locations, configured hook event names, and server keys by source and scope |
+| Skills, hooks, and MCP | Skill file locations, configured hook event names, and server keys by source and scope. Snapshots add keyed fingerprints of each `SKILL.md`, hook event, and server definition |
 | Plugin files | SHA-256 fingerprints of selected files, scan limits, and optional reuse of previous file hashes |
 
 A configured hook may never have run. A cached plugin may no longer be installed. The report keeps those distinctions visible. A matching fingerprint covers only the inspected files. Session loading, live MCP connectivity, and overall plugin safety remain unverified. See [how evidence is interpreted](docs/compatibility.md).
@@ -69,6 +69,8 @@ A configured hook may never have run. A cached plugin may no longer be installed
 The default `doctor` command reads local metadata. `snapshot save` stores its records under `$XDG_STATE_HOME/agentenv-check` or `~/.local/state/agentenv-check`. AgentEnv Check leaves existing agent configuration in place.
 
 Each snapshot has a separate details file with the names of plugins, skills, hook events, and MCP servers, and the relative paths and shortened hashes of fingerprinted plugin files. It is readable only by your user account and is used only for `--local-names`. Do not share the state directory.
+
+Hook commands, MCP server definitions, and skill text are not stored. A snapshot holds only fingerprints of them, made with a random key that stays in the state directory. Without that key, a short password in a definition cannot be guessed from shared output.
 
 Reports use hashed identifiers by default. JSON output never includes local names. Reports can still reveal installed versions and correlate observations across runs. Choose generic snapshot labels and review any output before sharing it. Keep local names and raw configuration out of issue reports.
 

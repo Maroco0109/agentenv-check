@@ -198,7 +198,7 @@ function inventoryRows(inventory: Inventory) {
 
 function validInventory(value: unknown, projectId: string, saving = false): value is Inventory {
   if (value === null || typeof value !== "object") return false;
-  const optionalKeys = ["installations", "vendorProviders", "extensionSources", "desktopApps", "executables",
+  const optionalKeys = ["installations", "vendorProviders", "extensionSources", "extensionContent", "desktopApps", "executables",
     "integrityIndex", "integrityReasons"].filter((key) => Object.hasOwn(value, key));
   const keys = ["projectId", "coverage", "observations", "reasons", ...optionalKeys];
   return exact(value, keys)
@@ -209,7 +209,8 @@ function validInventory(value: unknown, projectId: string, saving = false): valu
     && reasons(value.reasons)
     && validVendorProviders(value.observations, value.vendorProviders, optionalKeys.includes("vendorProviders"))
     && (!optionalKeys.includes("installations") || validInstallations(value.installations, value.observations))
-    && (!optionalKeys.includes("extensionSources") || validExtensions(value.extensionSources, value.observations))
+    && (!optionalKeys.includes("extensionSources") || validExtensions(value.extensionSources, value.observations, optionalKeys.includes("extensionContent")))
+    && (!optionalKeys.includes("extensionContent") || optionalKeys.includes("extensionSources") && validExtensionContent(value.extensionContent))
     && validDesktopApps(value.desktopApps, value.observations, optionalKeys.includes("desktopApps"))
     && (!optionalKeys.includes("executables") || validExecutables(value.executables, value.observations,
       Array.isArray(value.installations) ? value.installations : []))
@@ -274,14 +275,21 @@ function validExtensionSource(value: unknown): value is ExtensionSource {
     && (value.coverage === "complete" ? !hasReason : extensionSourceReasons.some(reason => reason === value.reason));
 }
 
-function validExtensions(rows: unknown, observations: Observation[]): boolean {
+function validExtensionContent(value: unknown): boolean {
+  return exact(value, ["method", "keyId"]) && value.method === "extension-content-v1"
+    && typeof value.keyId === "string" && candidateHash.test(value.keyId);
+}
+
+function validExtensions(rows: unknown, observations: Observation[], fingerprinted: boolean): boolean {
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > extensionSourceLimit || !rows.every(validExtensionSource)) {
     return false;
   }
   const sources = new Set(rows.map(extensionSourceKey));
   return sources.size === rows.length && observations.every(row => !isExtensionKind(row.kind) || (
     sources.has(extensionSourceKey(row)) && row.version === null && row.revision === null
-    && row.content.coverage === "unknown" && row.content.digest === null
+    && row.content.fileSetDigest === undefined
+    && (row.content.digest === null ? row.content.coverage === "unknown"
+      : fingerprinted && row.content.coverage === (row.kind === "skill" ? "partial" : "complete"))
     && row.installed === (row.kind === "skill" ? true : null)
     && row.enabled === null && row.loaded === null && row.verified === null
   ));
@@ -301,6 +309,10 @@ function validInstallations(rows: unknown, observations: Observation[]): boolean
     && new Set(rows.map(row => row.provider)).size === rows.length
     && rows.every(row => row.candidateId === undefined || observations.some(candidate =>
       isPathRuntime(candidate) && candidate.provider === row.provider && candidate.id === row.candidateId));
+}
+
+export function isSnapshotLabel(label: string): boolean {
+  return labelPattern.test(label);
 }
 
 function pathFor(label: string, projectId: string, create: boolean, options: StateOptions) {

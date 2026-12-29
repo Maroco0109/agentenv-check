@@ -55,7 +55,7 @@ Issues are created after this plan is accepted. Work from top to bottom.
 | 2 | Reduce the command surface | D1 | Help shows only `doctor`, `snapshot`, `diff`, and `report`. Existing snapshots stay readable | Done |
 | 3 | Run on Node | 2 | An entry check that every supported Node version understands replaces `import.meta.main`. A bundled TOML parser replaces `Bun.TOML` and gives the same results on the existing fixtures. The built CLI passes the CLI tests on the oldest supported Node version. Bun remains a development tool | Done |
 | 4 | Simple first run | 1 | A saved snapshot exits with 0, with gaps still listed in the output and in `unknown`. `snapshot save` without a label uses the date and time, and `diff` without labels compares the latest two | Done |
-| 5 | Detect edited skills, hooks, and MCP servers | 1 | A standalone `SKILL.md` edit and a changed hook or server definition are reported by name, without storing commands or secrets | · |
+| 5 | Detect edited skills, hooks, and MCP servers | 1 | A standalone `SKILL.md` edit and a changed hook or server definition are reported by name, without storing commands or secrets | Done |
 | 6 | Two weeks of own use | 1 | Snapshots around every real update, with each false, missing, or confusing result recorded as an issue | · |
 | 7 | Package contents and install test | 3, D4 | CI packs the archive, installs it into an empty prefix without Bun on PATH, and runs `doctor`, `snapshot save`, and `diff` | · |
 | 8 | Release workflow | 7, D2, D3 | A tag builds, tests, and publishes from GitHub Actions. The version comes from `package.json` instead of fixed file names | · |
