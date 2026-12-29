@@ -1,6 +1,6 @@
 import type { Change, compareSnapshots, InstallationChange } from "../domain/compare";
 import type { Observation } from "../domain/model";
-import { isExtensionKind } from "../domain/model";
+import { cachedVersionLabel, isExtensionKind } from "../domain/model";
 import type { FileDigests, LocalDetails } from "../storage/details";
 import type { Snapshot } from "../storage/snapshots";
 import { printable } from "./output";
@@ -11,6 +11,7 @@ type Details = { before: LocalDetails | null; after: LocalDetails | null };
 const maxListedFiles = 20;
 const descriptions: Record<string, string> = {
   AMBIGUOUS_OBSERVATION_ID: "one identifier matches several items",
+  CACHED_VERSION_IN_USE_UNKNOWN: "a plugin has several cached versions, and local files do not show which one is in use",
   CONTENT_NOT_COMPARABLE: "an item has no readable version or file fingerprint, or its file set changed",
   CONTENT_PARTIALLY_OBSERVED: "fingerprints cover selected files only",
   DESKTOP_VERSION_NOT_COMPARABLE: "a desktop app version is missing on one side",
@@ -47,6 +48,12 @@ export function installationSteps({ before, after, reasons }: Omit<InstallationC
   return steps;
 }
 
+function cachedVersions({ pluginEvidence, version }: Observation): string {
+  // The name of a single folder is recorded only when it is a version.
+  return pluginEvidence?.cached?.map(cachedVersionLabel).join(", ") ?? pluginEvidence?.folder
+    ?? (version ? `one version (manifest ${version})` : "one version");
+}
+
 function changeSteps(item: Change): string[] {
   const { before, after, reasons } = item;
   const steps: string[] = [];
@@ -54,6 +61,10 @@ function changeSteps(item: Change): string[] {
     const version = (after ?? before)?.version;
     const step = reasons.includes("OBSERVATION_REMOVED") ? "removed" : reasons.includes("OBSERVATION_ADDED") ? "added" : "last seen";
     steps.push(`${step}${version ? ` ${version}` : ""}`);
+  } else if (reasons.includes("CACHED_VERSIONS_CHANGED")) {
+    steps.push(`cached ${cachedVersions(before)} → ${cachedVersions(after)}`);
+  } else if (before.pluginEvidence?.cached && after.pluginEvidence?.cached) {
+    steps.push(`cached ${cachedVersions(after)}`);
   } else if (!isExtensionKind(item.kind)) {
     steps.push(`${before.version ?? "unknown"} → ${after.version ?? "unknown"}`);
   }

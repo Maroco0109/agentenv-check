@@ -105,11 +105,11 @@ function localPluginFlag(item: Observation, field: "installed" | "enabled") {
   return item.pluginEvidence?.local ? item.pluginEvidence.local[field] : item[field];
 }
 
-function comparePluginEvidence(before: Observation, after: Observation, reasons: string[], unknown: Set<string>) {
+function comparePluginEvidence(before: Observation, after: Observation, reasons: string[], unknown: Set<string>, versions: boolean) {
   const left = before.pluginEvidence;
   const right = after.pluginEvidence;
   if (!isVendorOnly(before) && !isVendorOnly(after)) {
-    for (const field of ["codex", "root", "claude", "index", "folder"] as const) {
+    if (versions) for (const field of ["codex", "root", "claude", "index", "folder"] as const) {
       const from = left?.[field];
       const to = right?.[field];
       if (from === to) continue;
@@ -143,9 +143,22 @@ function comparePluginEvidence(before: Observation, after: Observation, reasons:
   }
 }
 
-/** This reason is set only for a plugin with a single cached version, so an unknown scope does not make its files ambiguous. */
-function cachedOnly(item: Observation): boolean {
+/** This reason is set only for a plugin with a single cached version. */
+function singleCached(item: Observation): boolean {
   return item.reasons.includes("CACHE_CONTENT_ONLY");
+}
+
+/** The cache location is the same whatever the scope, so an unknown scope does not make these files ambiguous. */
+function cachedOnly(item: Observation): boolean {
+  return singleCached(item) || item.pluginEvidence?.cached !== undefined;
+}
+
+/** Earlier snapshots did not list several cached versions, so they never confirm a change here. */
+function cachedVersionsChanged(before: Observation, after: Observation): boolean {
+  const left = before.pluginEvidence?.cached;
+  const right = after.pluginEvidence?.cached;
+  if (left && right) return left.join("/") !== right.join("/");
+  return left !== undefined && singleCached(after) || right !== undefined && singleCached(before);
 }
 
 /**
@@ -185,7 +198,10 @@ function compareObservation(before: Observation, after: Observation, unknown: Se
   const plugin = before.kind === "plugin";
   const vendorOnly = isVendorOnly(before) || isVendorOnly(after);
   const hasPluginEvidence = plugin && (before.pluginEvidence !== undefined || after.pluginEvidence !== undefined);
-  if (hasPluginEvidence) comparePluginEvidence(before, after, reasons, unknown);
+  const versionsChanged = cachedVersionsChanged(before, after);
+  if (versionsChanged) reasons.push("CACHED_VERSIONS_CHANGED");
+  if (before.pluginEvidence?.cached && after.pluginEvidence?.cached) limits.add("CACHED_VERSION_IN_USE_UNKNOWN");
+  if (hasPluginEvidence) comparePluginEvidence(before, after, reasons, unknown, !versionsChanged);
   for (const [field, reason] of Object.entries(fields) as [keyof typeof fields, string][]) {
     if (vendorOnly) continue;
     if (field === "version" && plugin &&
@@ -215,7 +231,9 @@ function compareObservation(before: Observation, after: Observation, unknown: Se
     && (before.kind !== "plugin" || ((before.scope !== "unknown" || cachedOnly(before) && cachedOnly(after))
       && observedBefore.fileSetDigest !== undefined && observedAfter.fileSetDigest !== undefined
       && observedBefore.ruleVersion !== undefined && observedBefore.ruleVersion === observedAfter.ruleVersion));
-  if (!compatible) {
+  if (versionsChanged && observedBefore.digest !== null && observedAfter.digest !== null) {
+    // The files belong to different sets of versions, so comparing them would only repeat this change.
+  } else if (!compatible) {
     (withoutContent(before) && withoutContent(after) ? limits : unknown).add("CONTENT_NOT_COMPARABLE");
     lostEvidence ||= observedBefore.digest !== null;
   } else if (observedBefore.fileSetDigest !== observedAfter.fileSetDigest) {

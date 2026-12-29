@@ -4,7 +4,7 @@ import { version } from "../../package.json";
 import type { Observation } from "../domain/model";
 import { canonicalProject, discover, InvalidProjectError } from "../discovery/inventory";
 
-import { interruptedIntegrityReasons, isExtensionKind, projectIdentity } from "../domain/model";
+import { cachedVersionLabel, interruptedIntegrityReasons, isExtensionKind, projectIdentity } from "../domain/model";
 import { StorageError } from "../storage/files";
 import { verifyInstallation } from "../release/verify-install";
 import { EvidenceError, readEvidence } from "../providers/evidence";
@@ -63,6 +63,7 @@ function formatObservation(item: Observation, names?: ReadonlyMap<string, string
       ["index", evidence?.index], ["folder", evidence?.folder],
     ].filter(([, value]) => value !== undefined).map(([source, value]) => `${source} ${value}`);
     if (declarations.length) fields.push(...declarations);
+    if (evidence?.cached) fields.push(`cached ${evidence.cached.map(cachedVersionLabel).join(", ")}`);
   }
   return `  ${label}${name ? ` ${name}` : ""}  ${fields.join(" · ")}`;
 }

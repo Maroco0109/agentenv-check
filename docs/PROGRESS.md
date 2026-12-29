@@ -2,6 +2,31 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-29 · Codex plugins with several cached versions
+
+Branch `fix/8-cached-versions`. Fixes [issue #8](https://github.com/Maroco0109/agentenv-check/issues/8), the first finding from step 6 of the [plan](PLAN.md).
+
+**Changed**
+
+- **Two identical states exit with 0** when Codex caches several versions of a plugin. The comparison used to exit with 3 every time.
+- **An added, removed, or edited cached version is reported.** It used to look the same as no change.
+- **A link such as `latest` no longer counts as another version** when it leads to a version folder beside it by an absolute path. Only a link that held the bare folder name was recognized. This was the cause in the setup where the problem was found.
+
+**Decisions**
+
+- The tool still does not say which cached version is in use. `CACHED_VERSION_IN_USE_UNKNOWN` marks this without affecting the exit code.
+- All cached versions share the limits of one plugin fingerprint. Beyond them the comparison stays incomplete.
+- Older snapshots did not list several versions, so a comparison with one stays incomplete instead of showing a false change. Save a new baseline after the update.
+
+**Known gaps**
+
+- A switch between two versions that are both still cached goes unnoticed.
+- When a plugin cannot be compared, the output does not name it.
+
+**Next candidates**
+
+- Step 6 of the plan, two weeks of own use.
+
 ## 2026-12-29 · Edited skills, hooks, and MCP servers
 
 [PR #7](https://github.com/Maroco0109/agentenv-check/pull/7), branch `feat/extension-content`. No related issue. This is step 5 of the [plan](PLAN.md).

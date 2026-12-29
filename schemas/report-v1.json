@@ -245,6 +245,10 @@
           "then": { "properties": { "kind": { "const": "plugin" } } }
         },
         {
+          "if": { "required": ["pluginEvidence"], "properties": { "pluginEvidence": { "required": ["cached"] } } },
+          "then": { "properties": { "provider": { "const": "codex" } } }
+        },
+        {
           "if": { "required": ["pluginEvidence"] },
           "then": {
             "properties": {
@@ -316,12 +320,23 @@
       "minProperties": 1,
       "additionalProperties": false,
       "dependentRequired": { "local": ["vendor"] },
+      "dependentSchemas": {
+        "cached": { "properties": { "codex": false, "root": false, "claude": false, "index": false, "folder": false } }
+      },
       "properties": {
         "codex": { "$ref": "#/$defs/localPluginVersion" },
         "root": { "$ref": "#/$defs/localPluginVersion" },
         "claude": { "$ref": "#/$defs/localPluginVersion" },
         "index": { "$ref": "#/$defs/localPluginVersion" },
         "folder": { "$ref": "#/$defs/localPluginVersion" },
+        "cached": {
+          "description": "Several cached versions of a Codex plugin, in strictly ascending order. A folder name that is not a version is hashed. Snapshots reject any other order.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": { "anyOf": [{ "$ref": "#/$defs/localPluginVersion" }, { "$ref": "#/$defs/candidateId" }] }
+        },
         "local": {
           "type": "object",
           "additionalProperties": false,
