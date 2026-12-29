@@ -1,7 +1,8 @@
 import { constants, accessSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import { identity, projectIdentity } from "../domain/model";
+import { contentKeyReason, identity, projectIdentity } from "../domain/model";
+import { contentMethod } from "../providers/extension-content";
 import { discoverExtensions } from "../providers/extensions";
 import { createIntegrityCache } from "../providers/integrity-cache";
 import { discoverPlugins } from "../providers/plugins";
@@ -31,6 +32,8 @@ export interface DiscoveryOptions {
   appRoots?: AppRoots;
   integrityCache?: boolean;
   reuseIntegrity?: IntegrityEntry[] | null;
+  /** Fingerprints skills, hooks, and MCP servers with this key. Null means that the key could not be used. */
+  contentKey?: string | null;
 }
 
 export interface Candidate {
@@ -204,7 +207,8 @@ export function discover(project: string, options: DiscoveryOptions = {}): Inven
     { cache: integrity, files: options.pluginFiles });
   for (const reason of plugins.reasons) reasons.add(reason);
   observations.push(...plugins.observations);
-  const extensions = discoverExtensions(home, canonical, options.displayNames);
+  const extensions = discoverExtensions(home, canonical, options.displayNames, options.contentKey ?? undefined);
+  if (options.contentKey === null) reasons.add(contentKeyReason);
   for (const reason of extensions.reasons) reasons.add(reason);
   observations.push(...extensions.observations);
   const partial = reasons.has("PATH_CANDIDATE_UNREADABLE") || reasons.has("PATH_ENTRY_UNOBSERVED") || reasons.has("RUNTIME_METADATA_UNREADABLE");
@@ -213,6 +217,7 @@ export function discover(project: string, options: DiscoveryOptions = {}): Inven
     projectId,
     observations,
     extensionSources: extensions.extensionSources,
+    ...(options.contentKey ? { extensionContent: contentMethod(options.contentKey) } : {}),
     reasons: [...reasons].sort(),
     coverage: partial ? "partial" : plugins.coverage,
     ...(installations.length ? { installations } : {}),

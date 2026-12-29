@@ -2,6 +2,32 @@
 
 Each entry records what changed, why, and what remains. The newest entry comes first.
 
+## 2026-12-29 · Edited skills, hooks, and MCP servers
+
+[PR #7](https://github.com/Maroco0109/agentenv-check/pull/7), branch `feat/extension-content`. No related issue. This is step 5 of the [plan](PLAN.md).
+
+**Changed**
+
+- **`diff` reports an edited `SKILL.md`, hook event, or MCP server definition** as `CONTENT_CHANGED`. They used to be compared by name only.
+- **`snapshot save` stores keyed fingerprints** of them. Commands, environment values, URLs, and skill text are not stored or printed. Older builds cannot read these new snapshots, but older snapshots stay readable.
+
+**Decisions**
+
+- Fingerprints use HMAC with a random key for each project. A plain hash of a short password in a definition could be guessed from a shared JSON report.
+- A missing or different key never gives a clean result. A damaged key is reported and kept.
+- `doctor` leaves content unobserved, because it does not write state and a fingerprint without a key is unsafe to print.
+- Two older snapshots still give a clean result when nothing else changed. An older and a new one exit with 3, because an edit between them cannot be ruled out.
+
+**Known gaps**
+
+- Only `SKILL.md` is read in a standalone skill folder. `SKILL_FILES_NOT_OBSERVED` marks this.
+- A script that a hook or MCP server starts is not read.
+- The report does not say which part of a definition changed.
+
+**Next candidates**
+
+- Step 6 of the plan, two weeks of own use.
+
 ## 2026-12-28 · Simple first run
 
 [PR #6](https://github.com/Maroco0109/agentenv-check/pull/6), branch `feat/simple-first-run`. No related issue. This is step 4 of the [plan](PLAN.md).

@@ -3,9 +3,10 @@ import { compareSnapshots } from "../domain/compare";
 import { interruptedIntegrityReasons, projectIdentity } from "../domain/model";
 import type { Inventory } from "../domain/model";
 import { EvidenceError, readEvidence } from "../providers/evidence";
+import { contentKey } from "../storage/content-key";
 import { readDetails, saveDetails } from "../storage/details";
 import type { LocalDetails } from "../storage/details";
-import { listSnapshots, readSnapshot, saveSnapshot } from "../storage/snapshots";
+import { isSnapshotLabel, listSnapshots, readSnapshot, saveSnapshot } from "../storage/snapshots";
 import type { Snapshot } from "../storage/snapshots";
 import { StorageError } from "../storage/files";
 import type { StateOptions } from "../storage/files";
@@ -76,11 +77,14 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
     if (subcommand === "save") {
       const reuseLabel = parsed.values.get("--reuse-integrity");
       const integrityCache = parsed.flags.has("--integrity-cache");
+      if (labels.length && !isSnapshotLabel(labels[0])) return errorResponse("SNAPSHOT_UNAVAILABLE", json);
+      const evidence = readEvidence(parsed.flags);
+      const reuseIntegrity = loadIntegrityIndex(reuseLabel, scope.projectId, state);
       const details: LocalDetails = { names: new Map(), files: new Map() };
       const inventory = discover(project, {
         displayNames: details.names, pluginFiles: details.files,
-        evidence: readEvidence(parsed.flags), integrityCache,
-        reuseIntegrity: loadIntegrityIndex(reuseLabel, scope.projectId, state),
+        evidence, integrityCache, reuseIntegrity,
+        contentKey: contentKey(scope.projectId, state),
       });
       const snapshot = labels.length ? saveSnapshot(labels[0], inventory, state) : saveWithTimeLabel(inventory, state);
       const detailsSaved = saveDetails(snapshot, details, state);
