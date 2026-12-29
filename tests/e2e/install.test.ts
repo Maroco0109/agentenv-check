@@ -92,8 +92,8 @@ test("T01/T12/T14 follows a local Bun installation through verification and remo
 
     assertExit(run(install));
     expect(realpathSync(launcher)).toBe(installed);
-    // The preserved settings are not valid configuration, so the scan reports a gap.
-    for (const label of ["before", "after"]) assertExit(run([launcher, "snapshot", "save", label, "--json"]), 3);
+    for (const label of ["before", "after"]) assertExit(run([launcher, "snapshot", "save", label, "--json"]));
+    // The preserved settings are not valid configuration, so the comparison reports a gap.
     const compared = run([launcher, "diff", "before", "after", "--json"]);
     assertExit(compared, 3);
     expect(JSON.parse(compared.stdout.toString()).data).toMatchObject({ before: { label: "before" }, after: { label: "after" }, changes: [] });

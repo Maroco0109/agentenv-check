@@ -388,18 +388,19 @@ test("P8 an indexed Claude declaration conflict is visible without reducing memb
     pluginEvidence: expect.objectContaining({ root: "3.0.0", claude: "2.0.0" }),
   })]);
   const saved = cli.run(["snapshot", "save", "manifest-conflict"]);
-  expect(saved.exit).toBe(3);
+  expect(saved.exit).toBe(0);
   expect(saved.report.reasons).toEqual(["PLUGIN_MANIFEST_VERSION_CONFLICT"]);
+  expect(saved.report.unknown).toContain("PLUGIN_MANIFEST_VERSION_CONFLICT");
   const snapshot = readFileSync(join(cli.stateHome, "agentenv-check/projects", saved.report.scope.projectId!, "snapshot-manifest-conflict.json"), "utf8");
   expect(JSON.parse(snapshot).inventory).toMatchObject({
     coverage: "complete", reasons: ["PLUGIN_MANIFEST_VERSION_CONFLICT"], observations: doctor.report.data.observations,
   });
-  for (const args of [["doctor"], ["snapshot", "save", "manifest-conflict-human"]]) {
+  for (const [exit, ...args] of [[3, "doctor"], [0, "snapshot", "save", "manifest-conflict-human"]] as [number, ...string[]][]) {
     const result = Bun.spawnSync([...launcher, ...args, "--project", project], {
       cwd: project, env: { HOME: home, PATH: "", XDG_STATE_HOME: cli.stateHome, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
       stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 5000,
     });
-    expect(result.exitCode).toBe(3);
+    expect(result.exitCode).toBe(exit);
     expect(result.stderr.toString()).toBe("");
     expect(result.stdout.toString()).toContain("PLUGIN_MANIFEST_VERSION_CONFLICT");
     cli.safe(result.stdout.toString());

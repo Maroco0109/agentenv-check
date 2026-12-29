@@ -30,26 +30,27 @@ node dist/agentenv-check.js doctor
 
 The first scan uses the current directory as the project. Pass `--project` to inspect another checkout. Use `--local-names` to see names in your terminal or `--json` for machine-readable output.
 
-> **Exit code 3 means some evidence is unavailable.** A snapshot can still be saved. Run `snapshot list` for the same project to check which labels exist.
+> **Exit code 3 from `doctor` or `diff` means some evidence is unavailable.** The output names what is missing. `snapshot save` exits with 0 once the snapshot is saved and lists the gaps in that scan.
 
 ### Compare an update
 
-Run these commands from the AgentEnv Check checkout. Set `project` to the directory you want to track and use fresh labels each time.
+Run these commands from the AgentEnv Check checkout. Set `project` to the directory you want to track.
 
 ```sh
 project="$PWD"
-node dist/agentenv-check.js snapshot save before --project "$project"
+node dist/agentenv-check.js snapshot save --project "$project"
 ```
 
 Update your agent or plugin as usual. Then run the second scan in the same shell.
 
 ```sh
-node dist/agentenv-check.js snapshot save after --project "$project"
-node dist/agentenv-check.js diff before after --project "$project" --local-names
-node dist/agentenv-check.js report --from before --to after --project "$project" --json
+node dist/agentenv-check.js snapshot save --project "$project"
+node dist/agentenv-check.js diff --project "$project" --local-names
 ```
 
-`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report` shows the same changes and also counts unverified session execution as missing evidence, so it exits with 3 when nothing changed. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
+Snapshots are named by date and time, and `diff` compares the latest two. You can also choose labels, as in `snapshot save before` and `diff before after`.
+
+`diff` shows observed changes. It exits with 0 when it finds none in what it compares. Edits to standalone skills, hook commands, and MCP server commands are outside the comparison. With `--local-names` it also names each item and lists the changed plugin files. `report --from before --to after` shows the same changes and also counts unverified session execution as missing evidence, so it exits with 3 when nothing changed. The [CLI guide](docs/usage.md) covers installed plugin lists, executable versions, and incremental scans.
 
 ## What the scan covers
 
@@ -78,7 +79,7 @@ Reports use hashed identifiers by default. JSON output never includes local name
 | `0` | The requested operation completed within its scope |
 | `1` | A change was confirmed |
 | `2` | Input was invalid or a requested record was unavailable |
-| `3` | Evidence was incomplete. `diff` ignores the limits it lists as the same in both snapshots |
+| `3` | Evidence was incomplete. `snapshot save` lists gaps but exits with 0. `diff` ignores the limits it lists as the same in both snapshots |
 | `4` | A conflict or safety check stopped the operation |
 
 For automation, read both `reasons` and `unknown` in the [JSON report](schemas/report-v1.json). A confirmed change can coexist with missing evidence.

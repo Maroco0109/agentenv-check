@@ -24,7 +24,7 @@ const descriptions: Record<string, string> = {
   VENDOR_PLUGIN_EVIDENCE_NOT_COMPARABLE: "the supplied plugin lists do not match in coverage",
 };
 
-function describe(code: string, limit: boolean) {
+export function describe(code: string, limit = false) {
   const text = limit && code === "CONTENT_NOT_COMPARABLE" ? "some items have no file fingerprint, so only their versions are compared" : descriptions[code];
   return text ? `    ${code} · ${text}` : `    ${code}`;
 }
@@ -105,7 +105,7 @@ export function formatComparison(before: Snapshot, after: Snapshot, comparison: 
     lines.push(`  ${item.provider} ${item.kind} ${alias(item.id)}  observed only in ${item.observedIn === "before" ? before.label : after.label} · unconfirmed`);
   }
   const gaps = unknown.filter(code => !limits.includes(code));
-  if (gaps.length) lines.push("  Could not be compared", ...gaps.map(code => describe(code, false)));
+  if (gaps.length) lines.push("  Could not be compared", ...gaps.map(code => describe(code)));
   if (limits.length) lines.push("  Outside this comparison, the same in both snapshots", ...limits.map(code => describe(code, true)));
   if (details) {
     for (const [snapshot, saved] of [[before, details.before], [after, details.after]] as const) {

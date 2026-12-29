@@ -1,6 +1,7 @@
 import { canonicalProject, discover, InvalidProjectError } from "../discovery/inventory";
 import { compareSnapshots } from "../domain/compare";
 import { interruptedIntegrityReasons, projectIdentity } from "../domain/model";
+import type { Inventory } from "../domain/model";
 import { EvidenceError, readEvidence } from "../providers/evidence";
 import { readDetails, saveDetails } from "../storage/details";
 import type { LocalDetails } from "../storage/details";
@@ -9,8 +10,8 @@ import type { Snapshot } from "../storage/snapshots";
 import { StorageError } from "../storage/files";
 import type { StateOptions } from "../storage/files";
 import { evidenceFlags, parseArgs } from "./args";
-import { formatComparison } from "./comparison";
-import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegrity, inventoryResult, mergeResults, summarizeIntegrity } from "./output";
+import { describe, formatComparison } from "./comparison";
+import { emit, errorResponse, formatDesktopApp, formatInstallation, formatIntegrity, mergeResults, summarizeIntegrity } from "./output";
 
 function summary(snapshot: Snapshot) {
   return { id: snapshot.id, label: snapshot.label, createdAt: snapshot.createdAt };
@@ -24,6 +25,23 @@ function installationWarnings(snapshot: Snapshot) {
   return (snapshot.inventory.installations ?? [])
     .filter((row) => row.reasons.length > 0)
     .map(({ provider, reasons }) => ({ provider, reasons }));
+}
+
+/** The local date and time, such as 2026-12-28_17-39-33. */
+export function timeLabel(now: Date): string {
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 19).replace("T", "_").replaceAll(":", "-");
+}
+
+export function saveWithTimeLabel(inventory: Inventory, state: StateOptions, now = new Date()): Snapshot {
+  const label = timeLabel(now);
+  for (let count = 1; ; count++) {
+    try {
+      return saveSnapshot(count === 1 ? label : `${label}-${count}`, inventory, state);
+    } catch (error) {
+      if (count === 9 || !(error instanceof StorageError) || error.message !== "STATE_FILE_EXISTS") throw error;
+    }
+  }
 }
 
 export function history(command: "snapshot" | "diff" | "report", args: readonly string[]): number {
@@ -47,8 +65,8 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
     if (!before || !after) return errorResponse("INVALID_ARGUMENTS", json);
     labels.push(before, after);
   }
-  const required = subcommand === "save" ? 1 : subcommand === "list" ? 0 : 2;
-  if (labels.length !== required) return errorResponse("INVALID_ARGUMENTS", json);
+  const accepted = subcommand === "save" ? [0, 1] : subcommand === "list" ? [0] : [0, 2];
+  if (!accepted.includes(labels.length)) return errorResponse("INVALID_ARGUMENTS", json);
 
   try {
     const project = canonicalProject(parsed.values.get("--project") ?? process.cwd());
@@ -64,15 +82,20 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
         evidence: readEvidence(parsed.flags), integrityCache,
         reuseIntegrity: loadIntegrityIndex(reuseLabel, scope.projectId, state),
       });
-      const snapshot = saveSnapshot(labels[0], inventory, state);
+      const snapshot = labels.length ? saveSnapshot(labels[0], inventory, state) : saveWithTimeLabel(inventory, state);
       const detailsSaved = saveDetails(snapshot, details, state);
       const integrity = integrityCache || reuseLabel !== undefined ? summarizeIntegrity(snapshot.inventory) : undefined;
       const interrupted = interruptedIntegrityReasons(inventory);
+      const reasons = [...new Set([...inventory.reasons, ...interrupted, ...(snapshot.inventory.integrityReasons ?? [])])].sort();
+      // Plugin coverage can be partial without a reason of its own.
+      const incomplete = inventory.coverage === "complete" ? [] : ["INVENTORY_INCOMPLETE"];
+      const notes = [...new Set([...inventory.reasons, ...interrupted, ...(integrity?.reasons ?? []), ...incomplete])];
       return emit({
         ...base,
-        result: inventoryResult(inventory),
-        reasons: [...new Set([...inventory.reasons, ...interrupted, ...(snapshot.inventory.integrityReasons ?? [])])].sort(),
-        unknown: [...new Set(inventory.observations.flatMap((item) => item.reasons))].sort(),
+        // The save itself is complete. Gaps in the scan stay in the snapshot, and a comparison reports those that affect it.
+        result: "success",
+        reasons,
+        unknown: [...new Set([...reasons, ...incomplete, ...inventory.observations.flatMap((item) => item.reasons)])].sort(),
         data: { ...summary(snapshot), ...(integrity ? { integrity } : {}), ...(detailsSaved ? {} : { localDetails: false }) },
       }, json, [
         `Saved snapshot ${snapshot.label} [${snapshot.id.slice(0, 12)}]`,
@@ -81,9 +104,8 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
         ...(inventory.desktopApps ?? []).map(formatDesktopApp),
         ...(inventory.executables ?? []).map((row) =>
           `  ${row.provider} executable [${row.candidateId.slice(0, 10)}] · supplied version ${row.version}`),
-        ...inventory.reasons,
-        ...(integrity ? formatIntegrity(integrity, reuseLabel !== undefined) : []),
-        ...(!integrity ? interrupted : []),
+        ...(integrity ? formatIntegrity({ ...integrity, reasons: [] }, reuseLabel !== undefined) : []),
+        ...(notes.length ? ["  Gaps and warnings from this scan", ...notes.map((reason) => describe(reason))] : []),
       ]);
     }
     if (subcommand === "list") {
@@ -98,8 +120,20 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
       }, json, ["Project snapshots", ...lines]);
     }
 
-    const before = readSnapshot(labels[0], scope.projectId, state);
-    const after = readSnapshot(labels[1], scope.projectId, state);
+    const latest = labels.length ? null : listSnapshots(scope.projectId, state);
+    const skipped = latest?.unreadable ?? [];
+    const skippedReasons = skipped.length ? ["SNAPSHOT_RECORD_UNREADABLE"] : [];
+    if (latest && latest.snapshots.length < 2) {
+      return emit({
+        ...base, result: "invalid", reasons: ["TWO_SNAPSHOTS_REQUIRED", ...skippedReasons], unknown: skippedReasons, data: null,
+      }, json, [
+        `A comparison needs two readable snapshots. This project has ${latest.snapshots.length || "none"}.`,
+        "  Run snapshot save before an update and again after it.",
+        ...skipped.map((label) => `  ${label}  unreadable record`),
+      ]);
+    }
+    const [before, after] = latest ? latest.snapshots.slice(-2)
+      : labels.map((label) => readSnapshot(label, scope.projectId, state));
     const comparison = compareSnapshots(before, after);
     const { changes, installationChanges, desktopChanges, unconfirmedPresence, unknown, limits, reasons, result } = comparison;
     const lines = formatComparison(before, after, comparison,
@@ -114,14 +148,16 @@ export function history(command: "snapshot" | "diff" | "report", args: readonly 
         lines.push(`  After installation warnings · ${provider} · ${reasons.join(", ")}`);
       }
     }
+    for (const label of skipped) lines.push(`  Skipped the unreadable record ${label}. It may be newer than these snapshots.`);
     const session = command === "report" ? { before: "unverified", after: "unverified" } : null;
+    const missing = session ? ["NO_SESSION_EVIDENCE"] : skippedReasons;
     if (session) lines.push("  Session execution is unverified for both snapshots.");
     return emit({
       ...base,
-      reasons: session ? [...new Set([...reasons, "NO_SESSION_EVIDENCE"])].sort() : reasons,
-      unknown: session ? [...new Set([...unknown, "NO_SESSION_EVIDENCE"])].sort() : unknown,
+      reasons: missing.length ? [...new Set([...reasons, ...missing])].sort() : reasons,
+      unknown: missing.length ? [...new Set([...unknown, ...missing])].sort() : unknown,
       // A report also covers session execution, which is never observed.
-      result: session ? mergeResults(result, "unknown") : result,
+      result: missing.length ? mergeResults(result, "unknown") : result,
       data: {
         before: summary(before), after: summary(after), changes,
         ...(installationChanges ? { installationChanges } : {}),
