@@ -4,12 +4,12 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-29 · Edited skills, hooks, and MCP servers
 
-Branch `feat/extension-content`. No related issue. This is step 5 of the [plan](PLAN.md).
+[PR #7](https://github.com/Maroco0109/agentenv-check/pull/7), branch `feat/extension-content`. No related issue. This is step 5 of the [plan](PLAN.md).
 
 **Changed**
 
 - **`diff` reports an edited `SKILL.md`, hook event, or MCP server definition** as `CONTENT_CHANGED`. They used to be compared by name only.
-- **`snapshot save` stores keyed fingerprints** of them. Commands, environment values, URLs, and skill text are not stored or printed.
+- **`snapshot save` stores keyed fingerprints** of them. Commands, environment values, URLs, and skill text are not stored or printed. Older builds cannot read these new snapshots, but older snapshots stay readable.
 
 **Decisions**
 
