@@ -4,7 +4,7 @@ Each entry records what changed, why, and what remains. The newest entry comes f
 
 ## 2026-12-29 · Codex plugins with several cached versions
 
-Branch `fix/8-cached-versions`. Fixes [issue #8](https://github.com/Maroco0109/agentenv-check/issues/8), the first finding from step 6 of the [plan](PLAN.md).
+[PR #9](https://github.com/Maroco0109/agentenv-check/pull/9), branch `fix/8-cached-versions`. Fixes [issue #8](https://github.com/Maroco0109/agentenv-check/issues/8), the first finding from step 6 of the [plan](PLAN.md).
 
 **Changed**
 
