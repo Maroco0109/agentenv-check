@@ -1,8 +1,8 @@
-import { readlinkSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { identity, isLocalPluginVersion } from "../domain/model";
 import type { Evidence, Inventory, Observation } from "../domain/model";
-import { failure, fingerprint, inside, list, metadata, object, pluginManifests, sameProject } from "./plugin-files";
+import { failure, fingerprint, inside, list, LocalReadError, metadata, object, pluginManifests, sameProject } from "./plugin-files";
 import type { ContentOptions } from "./plugin-files";
 import { pluginComponent, pluginIdentifier, vendorPluginClaims, vendorPluginProviders } from "./vendor-plugins";
 
@@ -100,25 +100,47 @@ function readDeclarations(home: string, path: string, name: string, item: Observ
   return unreadable;
 }
 
+/** Version folders of a cached plugin, and links that could be another version. */
+function cachedVersions(home: string, folder: string) {
+  const listed = list(home, folder).filter((entry) => !entry.name.startsWith("."));
+  const folders = listed.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  const parent = realpathSync(join(home, folder));
+  // A link can be the version in use, so it counts as another version unless it leads to a folder beside it.
+  const links = listed.filter((entry) => {
+    if (!entry.isSymbolicLink()) return false;
+    try {
+      const target = realpathSync(join(parent, entry.name));
+      return !folders.some((name) => target === join(parent, name));
+    } catch {
+      return true;
+    }
+  }).map((entry) => entry.name);
+  return { folders, links };
+}
+
 function codexCached(home: string, key: string, item: Observation, scan: Scan, content?: ContentOptions) {
   const [name, marketplace] = key.split("@");
   const folder = join(codexCache, marketplace!, name!);
   try {
-    const listed = list(home, folder).filter((entry) => !entry.name.startsWith("."));
-    const folders = listed.filter((entry) => entry.isDirectory());
-    // A link can be the version in use, so it counts as another version unless it only names a folder beside it.
-    const links = listed.filter((entry) => entry.isSymbolicLink()
-      && !folders.some((sibling) => sibling.name === readlinkSync(join(home, folder, entry.name))));
-    const entries = [...folders, ...links];
-    if (entries.length > 1) {
+    const { folders, links } = cachedVersions(home, folder);
+    if (folders.length + links.length > 1) {
       item.reasons.push("MULTIPLE_CACHED_VERSIONS");
+      if (links.length || !folders.every((entry) => pluginComponent.test(entry))) return;
+      const observed = fingerprint(home, folder, { ...content, pluginId: item.id, folders });
+      const after = cachedVersions(home, folder);
+      if (after.links.length || after.folders.join("/") !== folders.join("/")) throw new LocalReadError("changed");
+      item.content = observed;
+      item.pluginEvidence = { cached: folders.map((entry) => {
+        const version = theirVersion(entry);
+        return version !== null && version !== "unknown" ? version : identity("cached-version", key, entry);
+      }).sort() };
       return;
     }
-    const entry = entries[0];
-    if (!entry?.isDirectory() || !pluginComponent.test(entry.name)) return;
-    const folderVersion = theirVersion(entry.name);
+    const entry = folders[0];
+    if (entry === undefined || !pluginComponent.test(entry)) return;
+    const folderVersion = theirVersion(entry);
     if (folderVersion !== null && folderVersion !== "unknown") item.pluginEvidence = { folder: folderVersion };
-    if (readDeclarations(home, join(folder, entry.name), name!, item, true, content)) scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
+    if (readDeclarations(home, join(folder, entry), name!, item, true, content)) scan.reasons.push("CODEX_CACHE_UNAVAILABLE");
     item.reasons.push("CACHE_CONTENT_ONLY");
   } catch (error) {
     if (failure(error) !== "missing") scan.reasons.push("CODEX_CACHE_UNAVAILABLE");

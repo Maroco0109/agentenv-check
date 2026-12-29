@@ -177,6 +177,8 @@ export type ContentOptions = {
 
 type FingerprintOptions = ContentOptions & {
   pluginId: string;
+  /** Fingerprints these version folders together, within the same bounds as one. */
+  folders?: readonly string[];
   requiredManifests?: readonly string[];
   manifestStamps?: ReadonlyMap<string, string>;
 };
@@ -246,7 +248,7 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
     }
   }
 
-  function visit(dir: string, depth: number) {
+  function visit(folder: string, dir: string, depth: number) {
     if (!inspect()) return;
     if (depth > maxFingerprintDepth) {
       exclude("INTEGRITY_DEPTH_LIMIT");
@@ -266,8 +268,8 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
         }
         const rel = join(dir, entry.name);
         if (entry.isSymbolicLink()) exclude("INTEGRITY_LINK_UNSAFE");
-        else if (entry.isDirectory()) visit(rel, depth + 1);
-        else if (rel === "hooks/hooks.json" || /\.(?:md|sh|js|mjs|cjs|ts|py)$/i.test(entry.name)) add(rel, true);
+        else if (entry.isDirectory()) visit(folder, rel, depth + 1);
+        else if (rel === join(folder, "hooks/hooks.json") || /\.(?:md|sh|js|mjs|cjs|ts|py)$/i.test(entry.name)) add(rel, true);
         else integrity.excluded++;
       }
       const after = statFile(checkedPath(root, path));
@@ -281,11 +283,18 @@ export function fingerprint(root: string, name: string, options: FingerprintOpti
     }
   }
 
-  for (const file of Object.values(pluginManifests)) add(file, options.requiredManifests?.includes(file) ?? false);
-  for (const dir of componentDirs) visit(dir, 0);
-  if (files.length === 0) reasons.add("INTEGRITY_NO_ELIGIBLE_FILES");
+  for (const folder of options.folders ?? [""]) {
+    const collected = files.length;
+    for (const file of Object.values(pluginManifests)) add(join(folder, file), options.requiredManifests?.includes(file) ?? false);
+    for (const dir of componentDirs) visit(folder, join(folder, dir), 0);
+    // Another version must not hide one without readable files.
+    if (files.length === collected) {
+      reasons.add("INTEGRITY_NO_ELIGIBLE_FILES");
+      incomplete = true;
+    }
+  }
   integrity.reasons = [...reasons].sort();
-  if (incomplete || files.length === 0) return { digest: null, coverage: "unknown", integrity };
+  if (incomplete) return { digest: null, coverage: "unknown", integrity };
 
   options.cache?.record(recorded);
   files.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);

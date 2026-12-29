@@ -140,6 +140,10 @@ export function isLocalPluginVersion(value: unknown): value is string {
   return typeof value === "string" && /^(?:v?\d[\d.a-zA-Z+-]{0,62}|local|dev|unknown)(?![\s\S])/.test(value);
 }
 
+export function cachedVersionLabel(value: string): string {
+  return /^[a-f0-9]{64}$/.test(value) ? `[${value.slice(0, 10)}]` : value;
+}
+
 /** Bounds for one plugin fingerprint. A plugin beyond any of them has no fingerprint. */
 export const maxFingerprintEntries = 4096;
 export const maxFingerprintDirectoryEntries = 1024;
@@ -210,6 +214,8 @@ export interface PluginEvidence {
   claude?: string;
   index?: string;
   folder?: string;
+  /** Set only when a Codex plugin has several cached versions. A folder name that is not a version is hashed. */
+  cached?: string[];
   local?: { installed: boolean | null; enabled: boolean | null };
   vendor?: {
     version: string | null;

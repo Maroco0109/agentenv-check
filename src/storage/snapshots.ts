@@ -104,13 +104,21 @@ function validVendorPlugin(value: unknown): value is NonNullable<PluginEvidence[
     && (!Object.hasOwn(value, "scope") || oneOf(value.scope, ["user", "project", "local", "managed"]));
 }
 
+function validCachedVersions(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 1 && value.length <= 256
+    && value.every((entry: unknown, index) => typeof entry === "string" && entry !== "unknown"
+      && (isLocalPluginVersion(entry) || candidateHash.test(entry)) && (index === 0 || value[index - 1] < entry));
+}
+
 function validPluginEvidence(evidence: unknown, source: unknown, provider: unknown): boolean {
   const versions = ["codex", "root", "claude", "index", "folder"];
-  const keys = [...versions, "local", "vendor"].filter(key =>
+  const keys = [...versions, "cached", "local", "vendor"].filter(key =>
     evidence && typeof evidence === "object" && Object.hasOwn(evidence, key));
   if (!keys.length || !exact(evidence, keys) || !oneOf(provider, pluginProviders)) return false;
   if (versions.some(key => Object.hasOwn(evidence, key)
     && (!isLocalPluginVersion(evidence[key]) || evidence[key] === "unknown"))) return false;
+  if (Object.hasOwn(evidence, "cached") && (provider !== "codex" || versions.some(key => Object.hasOwn(evidence, key))
+    || !validCachedVersions(evidence.cached))) return false;
   const vendorOnly = source === "vendor-list" || source === "vendor-builtin";
   if (Object.hasOwn(evidence, "vendor")) {
     const vendor = evidence.vendor;
